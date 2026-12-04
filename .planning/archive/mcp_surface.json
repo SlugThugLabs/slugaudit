@@ -946,7 +946,7 @@
     {
       "name": "leads",
       "title": "Mechanical leads",
-      "description": "Want somewhere to start? Mechanical facts extracted from the index — call sites by callee name (unwrap, expect, panic, todo, unimplemented, assert), diagnostics, TODO/FIXME/HACK comment markers, and credential-shaped files. Nothing here is judged, ranked, scored, or ordered by importance: every item is a fact, and deciding which of them matter is entirely your call. Call with only `path` to get every mechanic with its row count, its distinct-file count (`files`) and `covers` (the languages that count read; a language missing there is unchecked, not absent), then call again with one `mechanic` id to get file/line rows, optionally narrowed with `pattern` (a path GLOB, e.g. `src/auth/*`; without `*`/`?` it is a substring match). Every response carries the shared `page` (`returned`, `total`, `complete`, `cursor`, `page_bytes`, `bytes_used`, `limited_by`, `revision_id`) plus the file denominators `files_total`/`files_covered`; there is no row cap, so a page is cut only by your `limit` (omit it for everything that fits) and by the page byte size (64 KiB by default; `page_bytes` raises it up to the server ceiling). To page, call again with only `page.cursor`: the pages are one stored answer from the first call, so edits made meanwhile never skip or repeat rows. For `mechanic`/`file`/`line` triples with no per-row text, pass `mode: compact`; with only `path` it then enumerates every mechanic in one response under the same completeness fields — the cheap way to see the whole surface. `notices` names any untested language the counts cover (only Rust is tested).",
+      "description": "Want somewhere to start? Mechanical facts extracted from the index — call sites by callee name (unwrap, expect, panic, todo, unimplemented, assert), diagnostics, TODO/FIXME/HACK comment markers, and credential-shaped files. Nothing here is judged, ranked, scored, or ordered by importance: every item is a fact, and deciding which of them matter is entirely your call. Calling with ONLY `path` (omitting both `mechanic` and `mode`, or leaving `mode` at default `full`) returns counts only (`mechanic_counts` with row `count`, distinct `files`, and `covers` — the languages that count read; a language missing there is unchecked, not absent) with `rows: []` — no rows are dumped. Pass one `mechanic` id to get `file`/`line`/`detail` rows for that mechanic, or pass `mode: compact` (without `mechanic`, or with one) to enumerate `mechanic`/`file`/`line` triples without `detail` text up to `page_bytes`. Narrow counts and rows with `pattern`: without `*` or `?` it is a substring match (e.g. `\"src/\"` matches nested subdirectories recursively); with `*` or `?` and `/` it is a segment-aware path GLOB (`\"src/*\"` matches only direct children of `src/`, while `\"src/**\"` or `\"src/**/*.rs\"` matches recursively; without `/`, `*` crosses `/`, e.g. `\"*.rs\"`). Every response carries the shared `page` (`returned`, `total`, `complete`, `cursor`, `page_bytes`, `bytes_used`, `limited_by`, `revision_id`) plus the file denominators `files_total`/`files_covered`; there is no row cap, so a page is cut only by your `limit` (omit it for everything that fits) and by `page_bytes` (64 KiB by default; `page_bytes` raises it up to the server ceiling). To page, call again with only `page.cursor`: the pages are one stored answer from the first call, so edits made meanwhile never skip or repeat rows. `notices` names any untested language the counts cover (only Rust is tested).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$defs": {
@@ -954,12 +954,12 @@
             "description": "How a response renders its rows.",
             "oneOf": [
               {
-                "description": "Each row carries its clipped `detail` text.",
+                "description": "Returns counts only (`rows: []`) when `mechanic` is omitted, or clipped\n`detail` rows when `mechanic` is given.",
                 "type": "string",
                 "const": "full"
               },
               {
-                "description": "Each row is a [`CompactLeadRow`] triple with no `detail` text.",
+                "description": "Each row is a [`CompactLeadRow`] triple with no `detail` text; omitting\n`mechanic` enumerates every mechanic's rows up to `page_bytes`.",
                 "type": "string",
                 "const": "compact"
               }
@@ -976,7 +976,7 @@
             "default": null
           },
           "mechanic": {
-            "description": "Optional mechanic id; omit for counts only",
+            "description": "Optional mechanic id; omit (with default mode `full`) for counts only (`rows: []`), or pass one id to fetch rows",
             "type": [
               "string",
               "null"
@@ -984,7 +984,7 @@
             "default": null
           },
           "pattern": {
-            "description": "Optional path GLOB filter (substring match when it has no `*`/`?`)",
+            "description": "Optional path filter: substring match without `*`/`?` (e.g. `src/` matches nested subdirectories recursively); path GLOB with `*`/`?` (`src/*` matches direct children only; `src/**` or `src/**/*.rs` matches recursively)",
             "type": [
               "string",
               "null"
@@ -992,7 +992,7 @@
             "default": null
           },
           "limit": {
-            "description": "Max rows in this page; omit for everything that fits the byte budget",
+            "description": "Max rows in this page; omit for everything that fits the byte budget (`0` clamps to `1`)",
             "type": [
               "integer",
               "null"
@@ -1010,7 +1010,7 @@
             "default": null
           },
           "mode": {
-            "description": "Row shape: `full` (default) carries `detail`; `compact` drops it",
+            "description": "Row shape: `full` (default) returns counts only when `mechanic` is omitted, or `file`/`line`/`detail` rows when `mechanic` is given; `compact` enumerates `mechanic`/`file`/`line` triples (for one `mechanic`, or across every mechanic when `mechanic` is omitted) up to `page_bytes`",
             "$ref": "#/$defs/LeadMode"
           },
           "page_bytes": {
@@ -1460,7 +1460,7 @@
     {
       "name": "mechanic",
       "title": "Register auditor mechanics",
-      "description": "Register, remove, or list your own mechanics. The built-in `leads` mechanics are counting primitives, not a checklist: what counts as a signal in this codebase is your decision, and this is where you record it. `action: add` takes `id` (a-z, 0-9, _; never a built-in's or an existing entry's id), `language`, `query` (a Tree-sitter S-expression with exactly one capture; each distinct captured node is one row) and `note` (what it counts, in your words); a query that does not compile or whose trial scan ends `partial` is refused. It returns `first_count`: the `leads` response for that id (counts with `covers`, the first page of rows, `page`, `files_total`, `files_covered`, `files_not_parsed`). Entries are scoped to the project and live until this server exits or `project_control` `off` runs. `leads` and `report` list every entry with `source` (`session`, `builtin`) and its note, session first. `action: remove` deletes a registered entry by `id`; built-ins can never be removed or overridden. `action: list` returns every session and built-in mechanic, paged by cursor.",
+      "description": "Register, remove, or list your own mechanics. The built-in `leads` mechanics are counting primitives, not a checklist: what counts as a signal in this codebase is your decision, and this is where you record it. `action: add` takes `id` (a-z, 0-9, _; never a built-in's or an existing entry's id), `language`, `query` (a Tree-sitter S-expression with exactly one capture; each distinct captured node is one row) and `note` (what it counts, in your words); a query that does not compile or whose trial scan ends `partial` is refused. It returns `first_count`: the `leads` response for that id (counts with `covers`, the first page of rows, `page`, `files_total`, `files_covered`, `files_not_parsed`). By default `first_count` returns up to `page_bytes` of matching rows; pass `limit: 0` for counts-only in `mechanic_counts` (`rows: []`, no cursor), or a small `limit` (e.g. `5` or `10`) to sample rows without dumping a full page. Entries are scoped to the project and live until this server exits or `project_control` `off` runs. `leads` and `report` list every entry with `source` (`session`, `builtin`) and its note, session first. `action: remove` deletes a registered entry by `id`; built-ins can never be removed or overridden. `action: list` returns every session and built-in mechanic, paged by cursor.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$defs": {
@@ -1547,7 +1547,7 @@
             "default": null
           },
           "limit": {
-            "description": "`add`: maximum rows in the first page, as `leads`' `limit`.",
+            "description": "`add`: maximum rows in the first page of `first_count`. Omit for\neverything that fits `page_bytes`, pass `0` for counts-only in\n`mechanic_counts` (`rows: []`, no cursor), or pass a small number (e.g.\n`10`) to sample rows.",
             "type": [
               "integer",
               "null"
@@ -2098,7 +2098,7 @@
             }
           },
           "first_count": {
-            "description": "`add` only: the response `leads` returns for `mechanic` = `id` at the\ncurrent revision — complete counts (`mechanic_counts`: the built-ins\nand the new entry with its `count`, `files` and `covers`), the first\npage of `rows` under the shared `page` contract (`page.total`,\n`page.cursor`, `page.revision_id`), `files_total`, `files_covered` and\n`files_not_parsed`. Page on with `leads`, passing `page.cursor`.",
+            "description": "`add` only: the response `leads` returns for `mechanic` = `id` at the\ncurrent revision — complete counts (`mechanic_counts`: the built-ins\nand the new entry with its `count`, `files` and `covers`), the first\npage of `rows` under the shared `page` contract (`page.total`,\n`page.cursor`, `page.revision_id`; or `rows: []` with no cursor when\n`limit` is `0`), `files_total`, `files_covered` and `files_not_parsed`.\nPage on with `leads`, passing `page.cursor`.",
             "anyOf": [
               {
                 "$ref": "#/$defs/LeadsResponse"

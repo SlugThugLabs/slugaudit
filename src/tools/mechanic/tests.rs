@@ -413,6 +413,7 @@ fn the_mechanics_note_is_on_the_first_report_of_a_server_only() -> TestResult {
         note.contains("counting primitives, not a checklist"),
         "note.contains(\"counting primitives, not a checklist\")",
     )?;
+    ensure(note.contains("limit: 0"), "note.contains(\"limit: 0\")")?;
     ensure(
         note.contains("Entries last until this server exits"),
         "note.contains(\"Entries last until this server exits\")",

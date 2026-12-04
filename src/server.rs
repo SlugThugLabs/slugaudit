@@ -54,19 +54,20 @@ const INSTRUCTIONS: &str = "SlugAudit is an index of this project's code — sym
     a restart) and `result_expired` (reclaimed): ask again without it. `result_store_full`: \
     finish open reads or narrow. `result_too_large`: add LIMIT or filters. \
     `result_store_unavailable`: paging cannot run here.\n\n\
-    LEADS: with only `path`, every mechanic with its row count, `files`, and `covers` (the languages \
-    it read; a missing language was not checked, so its zero means nothing). Your registered \
-    mechanics come first, then built-ins: calls to unwrap, expect, panic/unreachable, \
-    todo/unimplemented, assert*; diagnostics; TODO/FIXME/HACK/XXX markers; credential-shaped paths. \
-    Pass one `mechanic` for rows, `pattern` (path GLOB, or a substring without `*`/`?`) to narrow, \
-    `mode: compact` for file/line triples. Counts are complete and unordered; \
-    `files_total`/`files_covered` are the file denominators. Callee mechanics read rust, python, \
-    javascript, typescript, tsx, go, java and c calls by Rust callee names. While `files_not_parsed` > 0 every count is a floor; `report` \
-    lists those files.\n\n\
-    MECHANICS: the built-ins are counting primitives, not a checklist; what counts as a signal is \
-    your decision. `mechanic` `action: add` registers `id`, `language`, `query` (Tree-sitter, \
-    exactly one capture) and `note`, and returns `first_count`; `leads` then counts it like a \
-    built-in. Entries last for this session. A built-in is never removed or overridden.\n\n\
+    LEADS: ONLY `path` (omitting `mechanic` and `mode`) returns counts only (`mechanic_counts`: \
+    `count`, `files`, `covers`; missing language = unchecked) with `rows: []`. Registered \
+    mechanics come first, then built-ins: unwrap, expect, panic/unreachable, todo/unimplemented, \
+    assert*; diagnostics; TODO/FIXME/HACK/XXX markers; credential-shaped paths. Pass one `mechanic` \
+    for rows; `mode: compact` enumerates `mechanic`/`file`/`line` triples up to `page_bytes` (for \
+    one mechanic, or all if omitted). `pattern` narrows counts/rows: substring without `*`/`?` \
+    (`src/` matches nested subdirs), segment GLOB with `/` (`src/*` = direct children, `src/**` = \
+    recursive). `files_total`/`files_covered` are file denominators. Callee mechanics read rust, \
+    python, javascript, typescript, tsx, go, java and c by Rust names. While `files_not_parsed` > 0 \
+    counts are floors (`report` lists them).\n\n\
+    MECHANICS: built-ins are counting primitives, not a checklist. `mechanic` `action: add` \
+    registers `id`, `language`, `query` (Tree-sitter, 1 capture) and `note`, returning `first_count` \
+    (pass `limit: 0` for counts-only `rows: []` or small `limit` to sample); `leads` then counts \
+    it. Session-scoped; built-ins are never removed or overridden.\n\n\
     QUERY: one read-only SELECT/WITH per call over `files` (id, path, language, byte_len, content), \
     `evidence` (id, file_id, kind, start_line, end_line, payload JSON; kinds Structure, Import, \
     Export, Comment, Docstring, Symbol, Diagnostic, Call) and `dependency_edges` (from_file_id, \

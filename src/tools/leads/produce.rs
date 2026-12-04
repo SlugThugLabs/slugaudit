@@ -22,6 +22,7 @@ pub(in crate::tools) struct Scope<'a> {
     pub(in crate::tools) mode: LeadMode,
     pub(in crate::tools) pattern: Option<&'a str>,
     pub(in crate::tools) deadline: Option<Instant>,
+    pub(in crate::tools) counts_only: bool,
 }
 
 pub(super) fn produce(
@@ -33,10 +34,11 @@ pub(super) fn produce(
     let glob_ref = scope.pattern;
     let read = languages_read(tx, glob_ref)?;
     let scanned = scanned_entries(scope);
-    let retain_rows = matches!(
-        (scope.mode, scope.selected),
-        (_, Some(Selected::Registered(_))) | (LeadMode::Compact, None)
-    );
+    let retain_rows = !scope.counts_only
+        && matches!(
+            (scope.mode, scope.selected),
+            (_, Some(Selected::Registered(_))) | (LeadMode::Compact, None)
+        );
     let found = leads_custom::scan_entries(
         tx,
         scope.catalog,
@@ -72,6 +74,9 @@ fn stream_selected(
     found: &CustomScan,
     feed: &mut Feed<'_, '_, '_>,
 ) -> Result<(), ErrorData> {
+    if scope.counts_only {
+        return Ok(());
+    }
     match (scope.mode, scope.selected) {
         (LeadMode::Full, None) => {}
         (LeadMode::Full, Some(Selected::Builtin(mechanic))) => {

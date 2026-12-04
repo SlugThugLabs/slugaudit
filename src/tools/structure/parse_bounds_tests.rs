@@ -298,25 +298,20 @@ fn a_multi_file_deadline_between_files_returns_a_resumable_partial_page() -> Tes
 
 #[test]
 fn query_cursor_timeout_leaves_parse_timed_out_file_none() -> TestResult {
-    let mut dense = String::new();
-    for fn_idx in 0..50 {
-        dense.push_str("pub fn dense_");
-        dense.push_str(&fn_idx.to_string());
-        dense.push_str("() {\n");
-        for _ in 0..35 {
-            dense.push_str("    let _ = 0;\n");
-        }
-        dense.push_str("}\n");
+    let mut dense = String::from("pub fn dense_0() {\n");
+    for _ in 0..150 {
+        dense.push_str("    let _ = 0;\n");
     }
+    dense.push_str("}\n");
     let project = activated_project("dense.rs", dense.as_bytes())?;
     let limits = ResourceLimits {
-        max_structure_execution_time: Duration::from_millis(20),
+        max_structure_execution_time: Duration::from_millis(50),
         ..ResourceLimits::default()
     };
     let request = Parameters(StructureRequest {
         path: project.path().to_string_lossy().into_owned(),
         language: Some("rust".to_owned()),
-        query: "(block (let_declaration) @a (let_declaration) @b (let_declaration) @c)".to_owned(),
+        query: "(block (let_declaration) @a (let_declaration) @b (let_declaration) @c (let_declaration) @d)".to_owned(),
         ..Default::default()
     });
 

@@ -90,20 +90,25 @@ register_tools! {
          call sites by callee name (unwrap, expect, panic, todo, unimplemented, assert), \
          diagnostics, TODO/FIXME/HACK comment markers, and credential-shaped files. Nothing here \
          is judged, ranked, scored, or ordered by importance: every item is a fact, and deciding \
-         which of them matter is entirely your call. Call with only `path` to get every mechanic \
-         with its row count, its distinct-file count (`files`) and `covers` (the languages that \
-         count read; a language missing there is unchecked, not absent), then call again with one `mechanic` id to get \
-         file/line rows, optionally narrowed with `pattern` (a path GLOB, e.g. `src/auth/*`; \
-         without `*`/`?` it is a substring match). Every response carries the shared `page` \
-         (`returned`, `total`, `complete`, `cursor`, `page_bytes`, `bytes_used`, `limited_by`, \
-         `revision_id`) plus the file denominators `files_total`/`files_covered`; there is no row \
-         cap, so a page is cut only by your `limit` (omit it for everything that fits) and by the \
-         page byte size (64 KiB by default; `page_bytes` raises it up to the server ceiling). To \
-         page, call again with only `page.cursor`: the pages are one stored answer from the \
-         first call, so edits made meanwhile never skip or repeat rows. For `mechanic`/`file`/`line` triples \
-         with no per-row text, pass `mode: compact`; with only `path` it then enumerates every \
-         mechanic in one response under the same completeness fields — the cheap way to see the \
-         whole surface. `notices` names any untested language the counts cover (only Rust is tested).",
+         which of them matter is entirely your call. Calling with ONLY `path` (omitting both \
+         `mechanic` and `mode`, or leaving `mode` at default `full`) returns counts only \
+         (`mechanic_counts` with row `count`, distinct `files`, and `covers` — the languages \
+         that count read; a language missing there is unchecked, not absent) with `rows: []` — \
+         no rows are dumped. Pass one `mechanic` id to get `file`/`line`/`detail` rows for that \
+         mechanic, or pass `mode: compact` (without `mechanic`, or with one) to enumerate \
+         `mechanic`/`file`/`line` triples without `detail` text up to `page_bytes`. Narrow \
+         counts and rows with `pattern`: without `*` or `?` it is a substring match (e.g. \
+         `\"src/\"` matches nested subdirectories recursively); with `*` or `?` and `/` it is a \
+         segment-aware path GLOB (`\"src/*\"` matches only direct children of `src/`, while \
+         `\"src/**\"` or `\"src/**/*.rs\"` matches recursively; without `/`, `*` crosses `/`, e.g. \
+         `\"*.rs\"`). Every response carries the shared `page` (`returned`, `total`, `complete`, \
+         `cursor`, `page_bytes`, `bytes_used`, `limited_by`, `revision_id`) plus the file \
+         denominators `files_total`/`files_covered`; there is no row cap, so a page is cut only \
+         by your `limit` (omit it for everything that fits) and by `page_bytes` (64 KiB by \
+         default; `page_bytes` raises it up to the server ceiling). To page, call again with \
+         only `page.cursor`: the pages are one stored answer from the first call, so edits made \
+         meanwhile never skip or repeat rows. `notices` names any untested language the counts \
+         cover (only Rust is tested).",
     },
     mechanic(tools::MechanicRequest => tools::MechanicResponse) via dispatch {
         title = "Register auditor mechanics",
@@ -117,11 +122,14 @@ register_tools! {
          row) and `note` (what it counts, in your words); a query that does not compile or whose \
          trial scan ends `partial` is refused. It returns `first_count`: the `leads` response \
          for that id (counts with `covers`, the first page of rows, `page`, `files_total`, \
-         `files_covered`, `files_not_parsed`). Entries are scoped to the project and live until \
-         this server exits or `project_control` `off` runs. `leads` and `report` list every \
-         entry with `source` (`session`, `builtin`) and its note, session first. `action: remove` \
-         deletes a registered entry by `id`; built-ins can never be removed or overridden. \
-         `action: list` returns every session and built-in mechanic, paged by cursor.",
+         `files_covered`, `files_not_parsed`). By default `first_count` returns up to `page_bytes` \
+         of matching rows; pass `limit: 0` for counts-only in `mechanic_counts` (`rows: []`, no \
+         cursor), or a small `limit` (e.g. `5` or `10`) to sample rows without dumping a full \
+         page. Entries are scoped to the project and live until this server exits or \
+         `project_control` `off` runs. `leads` and `report` list every entry with `source` \
+         (`session`, `builtin`) and its note, session first. `action: remove` deletes a \
+         registered entry by `id`; built-ins can never be removed or overridden. `action: list` \
+         returns every session and built-in mechanic, paged by cursor.",
     },
     query(tools::QueryRequest => tools::QueryResponse) via dispatch {
         title = "Read-only SQL query",

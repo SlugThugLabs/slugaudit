@@ -27,17 +27,25 @@ pub struct LeadsRequest {
     )]
     #[serde(default)]
     pub path: Option<String>,
-    /// Optional mechanic id; omit for counts only (`full`) or all rows (`compact`).
-    #[schemars(description = "Optional mechanic id; omit for counts only")]
+    /// Optional mechanic id; omit (with default `mode: full`) for counts only
+    /// (`rows: []`), or pass one id to fetch rows.
+    #[schemars(
+        description = "Optional mechanic id; omit (with default mode `full`) for counts only (`rows: []`), or pass one id to fetch rows"
+    )]
     #[serde(default)]
     pub mechanic: Option<String>,
-    /// Optional path GLOB filter (substring match when it has no `*`/`?`).
-    #[schemars(description = "Optional path GLOB filter (substring match when it has no `*`/`?`)")]
+    /// Optional path filter: substring match without `*`/`?` (e.g. `src/`
+    /// matches nested subdirectories recursively); path GLOB with `*`/`?`
+    /// (`src/*` matches direct children only; `src/**` or `src/**/*.rs`
+    /// matches recursively).
+    #[schemars(
+        description = "Optional path filter: substring match without `*`/`?` (e.g. `src/` matches nested subdirectories recursively); path GLOB with `*`/`?` (`src/*` matches direct children only; `src/**` or `src/**/*.rs` matches recursively)"
+    )]
     #[serde(default)]
     pub pattern: Option<String>,
     /// Maximum rows in this page; omit for everything that fits `page_bytes`.
     #[schemars(
-        description = "Max rows in this page; omit for everything that fits the byte budget"
+        description = "Max rows in this page; omit for everything that fits the byte budget (`0` clamps to `1`)"
     )]
     #[serde(default)]
     pub limit: Option<usize>,
@@ -47,8 +55,12 @@ pub struct LeadsRequest {
     )]
     #[serde(default)]
     pub cursor: Option<String>,
-    /// Row representation: `full` (default) carries `detail`; `compact` drops it.
-    #[schemars(description = "Row shape: `full` (default) carries `detail`; `compact` drops it")]
+    /// Row representation: `full` (default) returns counts only when `mechanic`
+    /// is omitted, or `detail` rows for the chosen `mechanic`; `compact`
+    /// enumerates `mechanic`/`file`/`line` rows up to `page_bytes`.
+    #[schemars(
+        description = "Row shape: `full` (default) returns counts only when `mechanic` is omitted, or `file`/`line`/`detail` rows when `mechanic` is given; `compact` enumerates `mechanic`/`file`/`line` triples (for one `mechanic`, or across every mechanic when `mechanic` is omitted) up to `page_bytes`"
+    )]
     #[serde(default)]
     pub mode: LeadMode,
     /// Page size in serialized JSON bytes for `rows`.
@@ -67,10 +79,12 @@ pub struct LeadsRequest {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LeadMode {
-    /// Each row carries its clipped `detail` text.
+    /// Returns counts only (`rows: []`) when `mechanic` is omitted, or clipped
+    /// `detail` rows when `mechanic` is given.
     #[default]
     Full,
-    /// Each row is a [`CompactLeadRow`] triple with no `detail` text.
+    /// Each row is a [`CompactLeadRow`] triple with no `detail` text; omitting
+    /// `mechanic` enumerates every mechanic's rows up to `page_bytes`.
     Compact,
 }
 

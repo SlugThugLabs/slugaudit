@@ -111,7 +111,10 @@ pub struct MechanicRequest {
     /// listed beside the entry in `leads`, `report` and `list`.
     #[serde(default)]
     pub note: Option<String>,
-    /// `add`: maximum rows in the first page, as `leads`' `limit`.
+    /// `add`: maximum rows in the first page of `first_count`. Omit for
+    /// everything that fits `page_bytes`, pass `0` for counts-only in
+    /// `mechanic_counts` (`rows: []`, no cursor), or pass a small number (e.g.
+    /// `10`) to sample rows.
     #[serde(default)]
     pub limit: Option<usize>,
     /// `add`: first page size in serialized JSON bytes, as `leads`'
@@ -136,8 +139,9 @@ pub struct MechanicResponse {
     /// current revision — complete counts (`mechanic_counts`: the built-ins
     /// and the new entry with its `count`, `files` and `covers`), the first
     /// page of `rows` under the shared `page` contract (`page.total`,
-    /// `page.cursor`, `page.revision_id`), `files_total`, `files_covered` and
-    /// `files_not_parsed`. Page on with `leads`, passing `page.cursor`.
+    /// `page.cursor`, `page.revision_id`; or `rows: []` with no cursor when
+    /// `limit` is `0`), `files_total`, `files_covered` and `files_not_parsed`.
+    /// Page on with `leads`, passing `page.cursor`.
     pub first_count: Option<LeadsResponse>,
     /// `list` only: the shared paging block for `mechanics`. While
     /// `page.cursor` is present, repeat the call with only that `cursor`;

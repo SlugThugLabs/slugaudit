@@ -136,10 +136,10 @@ Parameters:
 | Name | Type | Notes |
 |---|---|---|
 | `path` | string | Required unless `cursor` is given. |
-| `mechanic` | string | One mechanic id. Omit to get counts only. |
-| `pattern` | string | Path filter. A GLOB, or a substring when it has no `*` or `?`. Narrows counts and rows. |
+| `mechanic` | string | One mechanic id. Omit (with default `mode: full`) to get counts only (`rows: []`). |
+| `pattern` | string | Path filter: substring match without `*`/`?` (e.g. `src/` matches nested subdirectories recursively); path GLOB with `*`/`?` (`src/*` matches direct children only; `src/**` matches recursively). Narrows counts and rows. |
 | `limit` | integer | Max rows in the page. Omit for everything that fits. `0` counts as `1`. |
-| `mode` | `full` or `compact` | `compact` returns `mechanic`, `file`, `line` only. With no `mechanic`, it lists every mechanic's rows in one response. |
+| `mode` | `full` or `compact` | `full` (default) returns counts only when `mechanic` is omitted. `compact` returns `mechanic`, `file`, `line` triples only; when `mechanic` is omitted, `compact` enumerates every mechanic's rows up to `page_bytes`. |
 | `page_bytes` | integer | Page size in bytes. |
 | `cursor` | string | Previous `page.cursor`. Other request fields are ignored. |
 
@@ -182,12 +182,12 @@ Parameters:
 | `language` | string | `add`. The lowercase name the index stores (`python`, `rust`, `javascript`, `tsx`). Not a pack alias such as `shell` (use `bash`). Prose is refused. |
 | `query` | string | `add`. Tree-sitter S-expression with exactly one capture. Up to 16384 bytes by default. A query that does not compile is refused with the compiler's message. |
 | `note` | string | `add`. 1 to 1024 bytes. What the entry counts, in your words. |
-| `limit`, `page_bytes` | integer | `add`: size of the first page. `list`: `page_bytes` is the page size. |
+| `limit`, `page_bytes` | integer | `add`: size of the first page in `first_count` (omit `limit` for everything that fits `page_bytes`; pass `limit: 0` for counts-only with `rows: []` and no cursor, or a small `limit` to sample rows). `list`: `page_bytes` is the page size. |
 | `cursor` | string | `list` only. |
 
 Entries are kept per project in server memory until the server exits (or `project_control` `off`). Nothing is written to disk. Limit: 64 entries.
 
-Key response fields: `action`, `id`, `source`, `mechanics` (the active catalogue). On `add`, `first_count` is the full `leads` response for the new id. On `list`, `page` is present.
+Key response fields: `action`, `id`, `source`, `mechanics` (the active catalogue). On `add`, `first_count` is the `leads` response for the new id (pass `limit: 0` for counts-only, or a small `limit` to sample). On `list`, `page` is present.
 
 Example:
 

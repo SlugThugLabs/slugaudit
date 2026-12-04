@@ -336,3 +336,44 @@ fn leads_refuses_inputs_over_their_byte_caps() -> TestResult {
     )?;
     Ok(())
 }
+
+#[test]
+fn leads_pattern_distinguishes_substring_from_segment_glob() -> TestResult {
+    let project = tempfile::tempdir().check("project dir")?;
+    activate(project.path())?;
+    for (relative, body) in [
+        ("src/top.rs", "// TODO: top\npub fn top() {}\n"),
+        ("src/auth/login.rs", "// TODO: login\npub fn login() {}\n"),
+    ] {
+        let target = project.path().join(relative);
+        fs::create_dir_all(target.parent().check("parent")?).check("create dirs")?;
+        fs::write(target, body).check("write rust file")?;
+    }
+
+    let run_pattern = |pattern: &str| -> TestResult<Vec<String>> {
+        let mut req = request(project.path(), Some("comment_markers"));
+        req.pattern = Some(pattern.to_owned());
+        let resp = run(req)?;
+        Ok(full_rows(&resp)?
+            .iter()
+            .map(|row| row.file.clone())
+            .collect())
+    };
+
+    ensure_eq(
+        &run_pattern("src/")?,
+        &vec!["src/auth/login.rs".to_owned(), "src/top.rs".to_owned()],
+        "substring `src/` matches nested subdirectories recursively",
+    )?;
+    ensure_eq(
+        &run_pattern("src/*")?,
+        &vec!["src/top.rs".to_owned()],
+        "glob `src/*` matches only direct children of src/",
+    )?;
+    ensure_eq(
+        &run_pattern("src/**")?,
+        &vec!["src/auth/login.rs".to_owned(), "src/top.rs".to_owned()],
+        "glob `src/**` matches nested subdirectories recursively",
+    )?;
+    Ok(())
+}

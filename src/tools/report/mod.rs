@@ -302,8 +302,9 @@ pub struct ReportResponse {
 /// The one-time note the first `report` of a project on this server carries.
 const MECHANICS_NOTE: &str = "The built-in mechanics are counting primitives, not a checklist. \
     What counts as a signal in this codebase is your decision. Register one with `mechanic` \
-    action `add` (`id`, `language`, `query` with exactly one capture, `note`); `leads` then \
-    counts and pages it beside the built-ins. Entries last until this server exits.";
+    action `add` (`id`, `language`, `query` with exactly one capture, `note`; pass `limit: 0` \
+    for counts-only in `first_count` or a small `limit` to sample rows); `leads` then counts \
+    and pages it beside the built-ins. Entries last until this server exits.";
 
 /// The mechanics section of a report.
 #[derive(Debug, Default, Serialize, JsonSchema)]

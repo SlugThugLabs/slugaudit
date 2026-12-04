@@ -128,3 +128,33 @@ fn read_resource_refuses_a_uri_over_the_cap_without_echoing_it() -> TestResult {
     )?;
     Ok(())
 }
+
+#[test]
+fn leads_and_mechanic_descriptions_clarify_counts_only_patterns_and_zero_limit() -> TestResult {
+    let surface = tool_surface();
+    let find_desc = |name: &str| -> TestResult<String> {
+        let tool = surface.iter().find(|tool| tool.name == name).check(name)?;
+        Ok(tool
+            .description
+            .as_deref()
+            .check("tool has description")?
+            .to_owned())
+    };
+
+    let leads_desc = find_desc("leads")?;
+    ensure(
+        leads_desc.contains("ONLY `path`")
+            && leads_desc.contains("rows: []")
+            && leads_desc.contains("mode: compact")
+            && leads_desc.contains("\"src/\"")
+            && leads_desc.contains("\"src/*\""),
+        format!("leads description missing expected clarifications: {leads_desc}"),
+    )?;
+
+    let mechanic_desc = find_desc("mechanic")?;
+    ensure(
+        mechanic_desc.contains("limit: 0") && mechanic_desc.contains("first_count"),
+        format!("mechanic description missing limit: 0 guidance: {mechanic_desc}"),
+    )?;
+    Ok(())
+}

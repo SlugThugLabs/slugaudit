@@ -93,6 +93,8 @@ pub(in crate::tools) fn leads_with_catalog(
     run_leads(request, paging, limits, catalog, false, manager)
 }
 
+/// Runs a trial `leads` scan for `mechanic add`; discards partial results and
+/// treats `limit: Some(0)` as counts-only without retaining rows.
 pub(in crate::tools) fn trial_leads_with_catalog(
     request: &LeadsRequest,
     limits: &ResourceLimits,
@@ -113,9 +115,14 @@ fn run_leads(
     discard_on_partial: bool,
     manager: &sync::SourceSyncManager,
 ) -> Result<LeadsResponse, ErrorData> {
+    let counts_only = discard_on_partial && request.limit == Some(0);
     let size = PageSize::resolve(request.page_bytes, limits)?;
     let cut = Cut {
-        limit: request.limit.map(|rows| rows.max(1)),
+        limit: if counts_only {
+            Some(0)
+        } else {
+            request.limit.map(|rows| rows.max(1))
+        },
         size,
         requested_bytes: request.page_bytes,
         ceiling: limits.max_query_response_bytes,
@@ -131,6 +138,7 @@ fn run_leads(
             mode: request.mode,
             pattern: request.pattern.as_deref(),
             deadline: deadline_after(limits.max_structure_execution_time),
+            counts_only,
         }),
     };
     let response = page::page(manager, paging, cut, scope.as_ref())?;
