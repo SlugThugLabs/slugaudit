@@ -10,6 +10,7 @@ Facts that hold for every tool:
 - A project that is not enabled fails with `project_not_enabled`. See [troubleshooting](troubleshooting.md).
 - Errors carry `data.code` and `data.remedy`. Branch on the code. Follow the remedy.
 - A response that rebuilt a damaged database carries `database_discard` (see below).
+- Every tool advertises `_meta` (`"anthropic/alwaysLoad": true`, `"antigravity/alwaysLoad": true`) on `tools/list` so clients that defer MCP tools load the tool set eagerly.
 
 | Tool | Purpose | Changes anything? |
 |---|---|---|
@@ -131,6 +132,8 @@ Example:
 
 Counts and rows of mechanical facts. Nothing is ranked, scored or judged. What matters is your call.
 
+On the first `leads` call for a project in a server session (unless `mechanic` with `action: "add"` has already succeeded for that project), `leads` returns a one-time setup `overview` explaining how to register project-specific mechanics, with empty `mechanic_counts` (`[]`) and `rows` (`[]`). Subsequent `leads` calls omit `overview` and return the normal counts and rows.
+
 Parameters:
 
 | Name | Type | Notes |
@@ -149,7 +152,8 @@ Key response fields:
 
 | Field | Meaning |
 |---|---|
-| `mechanic_counts` | `[{mechanic, source, note, count, files, covers}]`. Counts are complete, never paged. `source` is `session` or `builtin`. `covers` lists the languages the count read. A language missing from `covers` was not checked, so a zero there means nothing. |
+| `mechanic_counts` | `[{mechanic, source, note, count, files, covers}]`. Counts are complete, never paged. `source` is `session` or `builtin`. `covers` lists the languages the count read. A language missing from `covers` was not checked, so a zero there means nothing. Empty (`[]`) on the first-call `overview`. |
+| `overview` | Present only on the first `leads` call for a project when `mechanic` `add` has not yet run: setup guidance for registering custom mechanics. Omitted afterward. |
 | `rows` | `full`: `{file, line, detail, detail_clipped}`. `compact`: `{mechanic, file, line}`. `line` is `0` when there is no span. `detail` is cut at 200 characters. |
 | `files_total`, `files_covered` | File denominators. `files_total - files_covered` is what is left. |
 | `files_not_parsed` | Indexed files whose grammar did not run or finish. While above 0, every count is a floor. `report` lists the files. |

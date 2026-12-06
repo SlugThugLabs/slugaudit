@@ -138,6 +138,9 @@ pub(super) fn commit_entry(
             entries.push(CompiledMechanic { entry, compiled });
             Ok::<(), ErrorData>(())
         })??;
+    manager
+        .session_mechanics()
+        .mark_leads_overview_delivered(project_root)?;
     Ok(())
 }
 

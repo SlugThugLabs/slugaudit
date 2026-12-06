@@ -38,6 +38,7 @@ pub const MAX_SESSION_MECHANICS: usize = 64;
 struct MechanicsState {
     by_project: HashMap<PathBuf, Vec<CompiledMechanic>>,
     report_notes_delivered: HashSet<PathBuf>,
+    leads_overviews_delivered: HashSet<PathBuf>,
 }
 
 /// In-memory session mechanics shared across clones of `SourceSyncManager`,
@@ -81,8 +82,8 @@ impl SessionMechanics {
         Ok(change(entries))
     }
 
-    /// Clears all custom mechanics and resets the `report` note state for
-    /// `project_root` (called on `project_control off`).
+    /// Clears all custom mechanics and resets the `report` note and `leads`
+    /// overview state for `project_root` (called on `project_control off`).
     ///
     /// # Errors
     ///
@@ -91,6 +92,7 @@ impl SessionMechanics {
         let mut state = crate::util::lock(&self.state, "session_mechanics")?;
         state.by_project.remove(project_root);
         state.report_notes_delivered.remove(project_root);
+        state.leads_overviews_delivered.remove(project_root);
         Ok(())
     }
 
@@ -105,6 +107,45 @@ impl SessionMechanics {
         Ok(state
             .report_notes_delivered
             .insert(project_root.to_path_buf()))
+    }
+
+    /// True while `project_root` has not yet received the first-call `leads`
+    /// setup overview (nor had `mechanic` `add` succeed) in this session.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LockPoisoned` when the session-mechanics mutex was poisoned.
+    pub fn needs_leads_overview(&self, project_root: &Path) -> Result<bool, LockPoisoned> {
+        let state = crate::util::lock(&self.state, "session_mechanics")?;
+        Ok(!state.leads_overviews_delivered.contains(project_root))
+    }
+
+    /// True once per `project_root` (until `clear_project` or
+    /// [`Self::mark_leads_overview_delivered`]) for the first `leads` call
+    /// that delivers the setup overview.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LockPoisoned` when the session-mechanics mutex was poisoned.
+    pub fn claim_leads_overview(&self, project_root: &Path) -> Result<bool, LockPoisoned> {
+        let mut state = crate::util::lock(&self.state, "session_mechanics")?;
+        Ok(state
+            .leads_overviews_delivered
+            .insert(project_root.to_path_buf()))
+    }
+
+    /// Marks `project_root`'s first-call `leads` overview as already satisfied
+    /// (called when `mechanic` `add` commits an entry).
+    ///
+    /// # Errors
+    ///
+    /// Returns `LockPoisoned` when the session-mechanics mutex was poisoned.
+    pub fn mark_leads_overview_delivered(&self, project_root: &Path) -> Result<(), LockPoisoned> {
+        let mut state = crate::util::lock(&self.state, "session_mechanics")?;
+        state
+            .leads_overviews_delivered
+            .insert(project_root.to_path_buf());
+        Ok(())
     }
 }
 

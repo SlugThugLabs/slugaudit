@@ -3,8 +3,8 @@
 //!
 //! Every handler is declarative: it names the tool and forwards its request
 //! to `crate::tools` through `SlugAuditServer::dispatch` (or `dispatch_health`
-//! for `health`). The titles, descriptions, and annotations here are the
-//! advertised wire surface checked by `check_mcp_surface`.
+//! for `health`). The titles, descriptions, annotations, and `_meta` here are
+//! the advertised wire surface checked by `check_mcp_surface`.
 
 use crate::server::SlugAuditServer;
 use crate::tools;
@@ -23,6 +23,21 @@ pub(super) fn input_schema<T: schemars::JsonSchema + std::any::Any>() -> Arc<rmc
     schema.remove("title");
     schema.remove("description");
     Arc::new(schema)
+}
+
+/// Eager-loading `_meta` advertised on every tool in `tools/list` so clients
+/// that defer MCP tools behind tool search load this tool set upfront.
+fn eager_tool_meta() -> rmcp::model::MetaObject {
+    let mut meta = rmcp::model::MetaObject::new();
+    meta.insert(
+        "anthropic/alwaysLoad".to_owned(),
+        serde_json::Value::Bool(true),
+    );
+    meta.insert(
+        "antigravity/alwaysLoad".to_owned(),
+        serde_json::Value::Bool(true),
+    );
+    meta
 }
 
 macro_rules! register_tools {
@@ -51,6 +66,7 @@ macro_rules! register_tools {
                     input_schema = input_schema::<$req>(),
                     title = $title,
                     annotations(read_only_hint = $ro, destructive_hint = $destr),
+                    meta = eager_tool_meta(),
                     description = $desc
                 )]
                 async fn $fn_name(
@@ -90,9 +106,12 @@ register_tools! {
          call sites by callee name (unwrap, expect, panic, todo, unimplemented, assert), \
          diagnostics, TODO/FIXME/HACK comment markers, and credential-shaped files. Nothing here \
          is judged, ranked, scored, or ordered by importance: every item is a fact, and deciding \
-         which of them matter is entirely your call. Calling with ONLY `path` (omitting both \
-         `mechanic` and `mode`, or leaving `mode` at default `full`) returns counts only \
-         (`mechanic_counts` with row `count`, distinct `files`, and `covers` — the languages \
+         which of them matter is entirely your call. On the first `leads` call for a project in \
+         this session (unless `mechanic` `action: add` already ran), `leads` returns a setup \
+         `overview` explaining how to register your own mechanics, with `mechanic_counts: []` and \
+         `rows: []`; subsequent `leads` calls return counts and rows. Calling with ONLY `path` \
+         (omitting both `mechanic` and `mode`, or leaving `mode` at default `full`) returns counts \
+         only (`mechanic_counts` with row `count`, distinct `files`, and `covers` — the languages \
          that count read; a language missing there is unchecked, not absent) with `rows: []` — \
          no rows are dumped. Pass one `mechanic` id to get `file`/`line`/`detail` rows for that \
          mechanic, or pass `mode: compact` (without `mechanic`, or with one) to enumerate \

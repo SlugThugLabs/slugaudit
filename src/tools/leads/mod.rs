@@ -5,6 +5,7 @@
 mod coverage;
 pub(in crate::tools) mod custom;
 pub(in crate::tools) mod mechanics;
+mod overview;
 pub(in crate::tools) mod page;
 mod produce;
 pub(in crate::tools) mod query;
@@ -73,7 +74,17 @@ fn leads_with_optional_limits(
                 Some(explicit) => *explicit,
                 None => super::limits_for_root(&root)?,
             };
-            let catalog = mechanic_catalog::load(manager.session_mechanics(), root.as_path())?;
+            let session = manager.session_mechanics();
+            let catalog = mechanic_catalog::load(session, root.as_path())?;
+            if session.needs_leads_overview(root.as_path())? {
+                let size = PageSize::resolve(request.page_bytes, &loaded_limits)?;
+                resolve_selected(request.mechanic.as_deref(), &catalog)?;
+                if let Some(response) =
+                    overview::try_serve(path, root.as_path(), request.mode, size, sink, manager)?
+                {
+                    return Ok(response);
+                }
+            }
             (loaded_limits, catalog)
         }
     };
@@ -194,3 +205,6 @@ mod paged_limit_tests;
 
 #[cfg(test)]
 mod detail_tests;
+
+#[cfg(test)]
+mod overview_tests;

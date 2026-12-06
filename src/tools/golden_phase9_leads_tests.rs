@@ -63,6 +63,12 @@ fn golden_phase9_leads_counts_rows_pages_and_compact() -> TestResult {
     let manager = SourceSyncManager::default();
 
     leads_case(
+        "leads_overview",
+        &project,
+        &leads_request(&project, None)?,
+        &manager,
+    )?;
+    leads_case(
         "leads_counts_only",
         &project,
         &leads_request(&project, None)?,

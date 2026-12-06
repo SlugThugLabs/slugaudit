@@ -30,12 +30,28 @@ pub(super) fn try_run(request: LeadsRequest) -> Result<LeadsResponse, ErrorData>
     try_run_on(&crate::sync::SourceSyncManager::default(), request)
 }
 
+pub(super) fn mark_overview_seen(
+    manager: &crate::sync::SourceSyncManager,
+    path: Option<&str>,
+) -> Result<(), ErrorData> {
+    if let Some(p) = path
+        && let Ok(root) = crate::tools::project_root(p)
+    {
+        manager
+            .session_mechanics()
+            .mark_leads_overview_delivered(root.as_path())
+            .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+    }
+    Ok(())
+}
+
 /// One call on a manager the test keeps, so a cursor from one call can be
 /// continued by the next (the result store belongs to the manager).
 fn try_run_on(
     manager: &crate::sync::SourceSyncManager,
     request: LeadsRequest,
 ) -> Result<LeadsResponse, ErrorData> {
+    mark_overview_seen(manager, request.path.as_deref())?;
     leads_with_limits(
         &Parameters(request),
         &ResourceLimits::default(),
@@ -71,11 +87,13 @@ pub(super) fn run_with_limits(
     request: LeadsRequest,
     limits: &ResourceLimits,
 ) -> TestResult<LeadsResponse> {
+    let manager = crate::sync::SourceSyncManager::default();
+    mark_overview_seen(&manager, request.path.as_deref()).check("mark overview")?;
     Ok(leads_with_limits(
         &Parameters(request),
         limits,
         &crate::progress::NoopProgressSink,
-        &crate::sync::SourceSyncManager::default(),
+        &manager,
     )
     .check("leads succeeds")?
     .0)

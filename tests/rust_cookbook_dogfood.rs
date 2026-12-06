@@ -219,12 +219,27 @@ fn verify_enable_report_leads_and_structure(manager: &SourceSyncManager, path: &
         ),
     )?;
 
+    let leads_overview_req: LeadsRequest =
+        serde_json::from_value(json!({ "path": path })).check("build first LeadsRequest")?;
+    let leads_overview_resp = leads(&Parameters(leads_overview_req), &NoopProgressSink, manager)
+        .map_err(|e| e.message.into_owned())
+        .check("run first leads overview")?
+        .0;
+    ensure(
+        leads_overview_resp.overview.is_some() && leads_overview_resp.mechanic_counts.is_empty(),
+        "first leads call before mechanic add returns overview and empty mechanic_counts",
+    )?;
+
     let leads_req: LeadsRequest =
         serde_json::from_value(json!({ "path": path })).check("build LeadsRequest")?;
     let leads_resp = leads(&Parameters(leads_req), &NoopProgressSink, manager)
         .map_err(|e| e.message.into_owned())
         .check("run leads")?
         .0;
+    ensure(
+        leads_resp.overview.is_none(),
+        "second leads call omits overview",
+    )?;
     for expected_mechanic in ["unwrap_calls", "expect_calls", "diagnostics"] {
         ensure(
             leads_resp

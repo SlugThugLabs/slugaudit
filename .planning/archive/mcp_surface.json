@@ -114,6 +114,10 @@
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true
       }
     },
     {
@@ -177,6 +181,10 @@
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true
       }
     },
     {
@@ -524,6 +532,10 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true
       }
     },
     {
@@ -941,12 +953,16 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true
       }
     },
     {
       "name": "leads",
       "title": "Mechanical leads",
-      "description": "Want somewhere to start? Mechanical facts extracted from the index — call sites by callee name (unwrap, expect, panic, todo, unimplemented, assert), diagnostics, TODO/FIXME/HACK comment markers, and credential-shaped files. Nothing here is judged, ranked, scored, or ordered by importance: every item is a fact, and deciding which of them matter is entirely your call. Calling with ONLY `path` (omitting both `mechanic` and `mode`, or leaving `mode` at default `full`) returns counts only (`mechanic_counts` with row `count`, distinct `files`, and `covers` — the languages that count read; a language missing there is unchecked, not absent) with `rows: []` — no rows are dumped. Pass one `mechanic` id to get `file`/`line`/`detail` rows for that mechanic, or pass `mode: compact` (without `mechanic`, or with one) to enumerate `mechanic`/`file`/`line` triples without `detail` text up to `page_bytes`. Narrow counts and rows with `pattern`: without `*` or `?` it is a substring match (e.g. `\"src/\"` matches nested subdirectories recursively); with `*` or `?` and `/` it is a segment-aware path GLOB (`\"src/*\"` matches only direct children of `src/`, while `\"src/**\"` or `\"src/**/*.rs\"` matches recursively; without `/`, `*` crosses `/`, e.g. `\"*.rs\"`). Every response carries the shared `page` (`returned`, `total`, `complete`, `cursor`, `page_bytes`, `bytes_used`, `limited_by`, `revision_id`) plus the file denominators `files_total`/`files_covered`; there is no row cap, so a page is cut only by your `limit` (omit it for everything that fits) and by `page_bytes` (64 KiB by default; `page_bytes` raises it up to the server ceiling). To page, call again with only `page.cursor`: the pages are one stored answer from the first call, so edits made meanwhile never skip or repeat rows. `notices` names any untested language the counts cover (only Rust is tested).",
+      "description": "Want somewhere to start? Mechanical facts extracted from the index — call sites by callee name (unwrap, expect, panic, todo, unimplemented, assert), diagnostics, TODO/FIXME/HACK comment markers, and credential-shaped files. Nothing here is judged, ranked, scored, or ordered by importance: every item is a fact, and deciding which of them matter is entirely your call. On the first `leads` call for a project in this session (unless `mechanic` `action: add` already ran), `leads` returns a setup `overview` explaining how to register your own mechanics, with `mechanic_counts: []` and `rows: []`; subsequent `leads` calls return counts and rows. Calling with ONLY `path` (omitting both `mechanic` and `mode`, or leaving `mode` at default `full`) returns counts only (`mechanic_counts` with row `count`, distinct `files`, and `covers` — the languages that count read; a language missing there is unchecked, not absent) with `rows: []` — no rows are dumped. Pass one `mechanic` id to get `file`/`line`/`detail` rows for that mechanic, or pass `mode: compact` (without `mechanic`, or with one) to enumerate `mechanic`/`file`/`line` triples without `detail` text up to `page_bytes`. Narrow counts and rows with `pattern`: without `*` or `?` it is a substring match (e.g. `\"src/\"` matches nested subdirectories recursively); with `*` or `?` and `/` it is a segment-aware path GLOB (`\"src/*\"` matches only direct children of `src/`, while `\"src/**\"` or `\"src/**/*.rs\"` matches recursively; without `/`, `*` crosses `/`, e.g. `\"*.rs\"`). Every response carries the shared `page` (`returned`, `total`, `complete`, `cursor`, `page_bytes`, `bytes_used`, `limited_by`, `revision_id`) plus the file denominators `files_total`/`files_covered`; there is no row cap, so a page is cut only by your `limit` (omit it for everything that fits) and by `page_bytes` (64 KiB by default; `page_bytes` raises it up to the server ceiling). To page, call again with only `page.cursor`: the pages are one stored answer from the first call, so edits made meanwhile never skip or repeat rows. `notices` names any untested language the counts cover (only Rust is tested).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$defs": {
@@ -1406,6 +1422,13 @@
             "description": "Paging metadata for `rows`.",
             "$ref": "#/$defs/Page"
           },
+          "overview": {
+            "description": "Present only on the first `leads` call for a project in this server\nsession when `mechanic` `add` has not yet run: setup guidance for\nregistering project-specific mechanics, returned with empty\n`mechanic_counts` and `rows`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "mechanic_counts": {
             "description": "Per-mechanic counts (session entries for this project first, then built-ins).",
             "type": "array",
@@ -1455,6 +1478,10 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true
       }
     },
     {
@@ -1656,6 +1683,13 @@
               "page": {
                 "description": "Paging metadata for `rows`.",
                 "$ref": "#/$defs/Page"
+              },
+              "overview": {
+                "description": "Present only on the first `leads` call for a project in this server\nsession when `mechanic` `add` has not yet run: setup guidance for\nregistering project-specific mechanics, returned with empty\n`mechanic_counts` and `rows`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "mechanic_counts": {
                 "description": "Per-mechanic counts (session entries for this project first, then built-ins).",
@@ -2124,6 +2158,10 @@
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true
       }
     },
     {
@@ -2365,6 +2403,10 @@
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true
       }
     },
     {
@@ -2736,6 +2778,10 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true
       }
     },
     {
@@ -3262,6 +3308,10 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true
       }
     },
     {
@@ -3713,6 +3763,10 @@
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true
       }
     }
   ],

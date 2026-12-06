@@ -38,7 +38,7 @@ const INSTRUCTIONS: &str = "SlugAudit is an index of this project's code — sym
     tested; other languages are best-effort (`report` lists them under `notices`).\n\n\
     FIRST-WIN RULE: about to open more than ~3 files to answer one structural question (where is X \
     defined, who calls Y, what does Z import)? Query instead. On an enabled project start with \
-    `report`, then `leads` with only `path`: two calls, no source reads.\n\n\
+    `report`, then `mechanic add` (or `leads`, which first gives a setup `overview`).\n\n\
     USE IT INSTEAD OF: grep for a symbol, callee, diagnostic or comment marker → `query` or `leads`; \
     cat → SELECT content FROM files WHERE path = '…', or `structure` for AST nodes; tracing imports \
     by hand → `dependency_edges` in a recursive CTE; notes for later → `finding`. grep and reading a \
@@ -54,8 +54,9 @@ const INSTRUCTIONS: &str = "SlugAudit is an index of this project's code — sym
     a restart) and `result_expired` (reclaimed): ask again without it. `result_store_full`: \
     finish open reads or narrow. `result_too_large`: add LIMIT or filters. \
     `result_store_unavailable`: paging cannot run here.\n\n\
-    LEADS: ONLY `path` (omitting `mechanic` and `mode`) returns counts only (`mechanic_counts`: \
-    `count`, `files`, `covers`; missing language = unchecked) with `rows: []`. Registered \
+    LEADS: first call per project before `mechanic add` returns setup `overview` (`rows: []`); \
+    later calls return counts/rows. ONLY `path` (omitting `mechanic` and `mode`) returns counts only \
+    (`mechanic_counts`: `count`, `files`, `covers`; missing language = unchecked) with `rows: []`. Registered \
     mechanics come first, then built-ins: unwrap, expect, panic/unreachable, todo/unimplemented, \
     assert*; diagnostics; TODO/FIXME/HACK/XXX markers; credential-shaped paths. Pass one `mechanic` \
     for rows; `mode: compact` enumerates `mechanic`/`file`/`line` triples up to `page_bytes` (for \
@@ -87,7 +88,7 @@ const INSTRUCTIONS: &str = "SlugAudit is an index of this project's code — sym
     one capture) on one `file` or a whole `language`. `finding` records a conclusion you reviewed, \
     bound to the file hash (stale on change) and lasting this session; `finding_read` \
     reads them, `finding_clear` deletes them. `project_control` `on` creates `.planning/slugaudit/` and indexes; `off` deletes it. `health` reports phase and next action; `verbose: true` adds detail.\n\n\
-    FLOW: report → leads → mechanic add → query/structure → read source only where evidence \
+    FLOW: report → mechanic add → leads → query/structure → read source only where evidence \
     points → finding.\n\n\
     FAILURES: errors carry `data.code` (e.g. `project_not_enabled`, `sql_error`, `unknown_language`) and \
     `remedy`, the next action. Branch on `code`; follow `remedy`, don't retry unchanged.\n\n\

@@ -22,6 +22,7 @@ fn run_with_defaults(
     request: LeadsRequest,
     default_page_bytes: usize,
 ) -> TestResult<LeadsResponse> {
+    super::tests::mark_overview_seen(manager, request.path.as_deref()).check("mark overview")?;
     let limits = ResourceLimits {
         default_page_bytes,
         ..ResourceLimits::default()
@@ -109,8 +110,10 @@ fn paged_leads_continuation_clamps_page_bytes_to_the_ceiling_of_page_one() -> Te
     const CEILING: usize = 300;
     let project = marker_fixture(4, 6)?; // 24 rows
     let manager = crate::sync::SourceSyncManager::default();
+    let req = request(project.path(), Some("comment_markers"));
+    super::tests::mark_overview_seen(&manager, req.path.as_deref()).check("mark overview")?;
     let Json(first) = leads_with_limits(
-        &Parameters(request(project.path(), Some("comment_markers"))),
+        &Parameters(req),
         &ResourceLimits {
             max_query_response_bytes: CEILING,
             ..ResourceLimits::default()

@@ -158,3 +158,22 @@ fn leads_and_mechanic_descriptions_clarify_counts_only_patterns_and_zero_limit()
     )?;
     Ok(())
 }
+
+#[test]
+fn every_tool_advertises_eager_always_load_metadata() -> TestResult {
+    let tools = tool_surface();
+    ensure_eq(&tools.len(), &10, "tool_surface() has 10 tools")?;
+    let expected = serde_json::json!({
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true,
+    });
+    for tool in &tools {
+        let value = serde_json::to_value(tool).check("serialize tool")?;
+        ensure_eq(
+            &value.get("_meta"),
+            &Some(&expected),
+            format!("tool `{}` _meta", tool.name),
+        )?;
+    }
+    Ok(())
+}

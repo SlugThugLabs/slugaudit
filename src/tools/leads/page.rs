@@ -82,6 +82,7 @@ fn respond(served: ServedRows<StoredLead, Extras>) -> Result<LeadsResponse, Erro
     Ok(LeadsResponse {
         oversized_row,
         page,
+        overview: None,
         mechanic_counts: extras.counts,
         notices: extras.notices,
         files_not_parsed: extras.files_not_parsed,

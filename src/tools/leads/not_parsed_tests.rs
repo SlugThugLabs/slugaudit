@@ -45,6 +45,7 @@ fn run_leads(
     request: LeadsRequest,
     manager: &crate::sync::SourceSyncManager,
 ) -> TestResult<LeadsResponse> {
+    super::tests::mark_overview_seen(manager, request.path.as_deref()).check("mark overview")?;
     Ok(leads(
         &Parameters(request),
         &crate::progress::NoopProgressSink,

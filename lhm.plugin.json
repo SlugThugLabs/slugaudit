@@ -18,7 +18,7 @@
     },
     {
       "name": "leads",
-      "description": "Counts and paged file/line rows for mechanical observations \u2014 call-site shapes (unwrap/expect/panic/unreachable/todo/unimplemented/assert), diagnostics, TODO/FIXME/HACK/XXX comment markers, and credential-shaped paths. Unranked: no severity, no verdict."
+      "description": "Counts and paged file/line rows for mechanical observations \u2014 call-site shapes (unwrap/expect/panic/unreachable/todo/unimplemented/assert), diagnostics, TODO/FIXME/HACK/XXX comment markers, and credential-shaped paths. On the first call before `mechanic` `add`, returns a setup overview for registering custom mechanics. Unranked: no severity, no verdict."
     },
     {
       "name": "mechanic",

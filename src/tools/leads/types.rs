@@ -153,6 +153,12 @@ pub struct FileCount {
 pub struct LeadsResponse {
     /// Paging metadata for `rows`.
     pub page: Page,
+    /// Present only on the first `leads` call for a project in this server
+    /// session when `mechanic` `add` has not yet run: setup guidance for
+    /// registering project-specific mechanics, returned with empty
+    /// `mechanic_counts` and `rows`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overview: Option<String>,
     /// Per-mechanic counts (session entries for this project first, then built-ins).
     pub mechanic_counts: Vec<MechanicCount>,
     /// Untested-language notices for languages covered by this answer.

@@ -331,6 +331,11 @@ fn custom_mechanics_are_isolated_per_project_across_add_list_remove_leads_and_re
         "project A's custom mechanic must never appear in project B's mechanic list",
     )?;
 
+    let leads_b_first = run_leads(&manager, leads_request(&path_b, None, LeadMode::Full))?;
+    ensure(
+        leads_b_first.overview.is_some() && leads_b_first.mechanic_counts.is_empty(),
+        "project A's mechanic add must not suppress project B's first-call overview",
+    )?;
     let leads_b = run_leads(&manager, leads_request(&path_b, None, LeadMode::Full))?;
     ensure(
         leads_b

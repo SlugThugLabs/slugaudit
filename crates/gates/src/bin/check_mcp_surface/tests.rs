@@ -137,6 +137,20 @@ fn every_live_tool_matches_the_documented_annotation_table() -> TestResult {
             &Some(destructive),
             format!("`{name}` destructiveHint"),
         )?;
+        let meta = tool
+            .meta
+            .as_ref()
+            .check(&format!("tool `{name}` has no _meta"))?;
+        ensure_eq(
+            &meta.get("anthropic/alwaysLoad"),
+            &Some(&json!(true)),
+            format!("`{name}` _meta.anthropic/alwaysLoad"),
+        )?;
+        ensure_eq(
+            &meta.get("antigravity/alwaysLoad"),
+            &Some(&json!(true)),
+            format!("`{name}` _meta.antigravity/alwaysLoad"),
+        )?;
     }
     Ok(())
 }

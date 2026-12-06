@@ -131,7 +131,7 @@ Start with `report`:
 { "path": "/home/you/code/myproject" }
 ```
 
-It returns a snapshot: file counts, languages, evidence counts, parser failures, open findings, dependency-edge counts, and `notices`. The first `report` of a server session also carries a short note about mechanics. Then call `leads` with only `path` to get counts of mechanical facts. These two calls need no source reads.
+It returns a snapshot: file counts, languages, evidence counts, parser failures, open findings, dependency-edge counts, and `notices`. The first `report` of a server session also carries a short note about mechanics. Then register your own counters with `mechanic` `add` or call `leads` with only `path` (which returns a one-time setup overview if `mechanic` `add` has not run yet, and counts of mechanical facts on the next call). These calls need no source reads.
 
 If the project is not enabled you get the error code `project_not_enabled` with the exact `project_control` call to make. See [troubleshooting](troubleshooting.md).
 

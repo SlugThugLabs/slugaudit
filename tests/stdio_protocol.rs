@@ -624,6 +624,37 @@ fn the_tool_list_has_finding_clear_and_no_finding_sessions() -> TestResult {
     Ok(())
 }
 
+/// Every tool returned by `tools/list` advertises eager-loading `_meta` hints.
+#[test]
+fn real_stdio_tools_list_advertises_eager_always_load_meta_on_every_tool() -> TestResult {
+    let mut server = ServerProcess::spawn()?;
+    server.handshake()?;
+    server.send(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#)?;
+    let (response, _) = server.recv_response(2)?;
+
+    let tools = at(&response, "/result/tools")?
+        .as_array()
+        .check("tools array")?;
+    ensure_eq(
+        &tools.len(),
+        &10,
+        format!("expected 10 tools, got {}", tools.len()),
+    )?;
+    let expected = json!({
+        "anthropic/alwaysLoad": true,
+        "antigravity/alwaysLoad": true,
+    });
+    for tool in tools {
+        let name = at(tool, "/name")?.as_str().check("tool name")?;
+        ensure_eq(
+            &tool.get("_meta"),
+            &Some(&expected),
+            format!("tool `{name}` _meta in tools/list"),
+        )?;
+    }
+    Ok(())
+}
+
 /// When the caller requests progress notifications (by passing
 /// `_meta.progressToken` at the request level), the server must emit
 /// monotonically non-decreasing `/notifications/progress` messages
@@ -843,6 +874,55 @@ fn real_stdio_mechanic_add_is_counted_and_listed_first_by_leads() -> TestResult 
     )?;
 
     check_mechanic_list_and_remove(&listed, &removed, &leads_after_remove)
+}
+
+#[test]
+fn real_stdio_first_leads_call_before_mechanic_add_returns_setup_overview_then_counts() -> TestResult
+{
+    let project = tempfile::tempdir().check("project dir")?;
+    std::fs::create_dir_all(project.path().join(".planning").join("slugaudit"))
+        .check("activate project")?;
+    std::fs::write(
+        project.path().join("src.rs"),
+        b"pub fn run(x: Option<u8>) -> u8 {\n    x.unwrap()\n}\n",
+    )
+    .check("write Rust fixture file")?;
+    let project_path = project.path().to_string_lossy().replace('\\', "/");
+    let mut server = ServerProcess::spawn()?;
+    server.handshake()?;
+
+    let first = server.tool_json(2, "leads", &json!({ "path": project_path }))?;
+    let second = server.tool_json(3, "leads", &json!({ "path": project_path }))?;
+
+    ensure(
+        at(&first, "/overview")?
+            .as_str()
+            .is_some_and(|text| text.contains("mechanic")),
+        format!("first leads call returns setup overview: {first}"),
+    )?;
+    ensure_eq(
+        at(&first, "/mechanic_counts")?,
+        &json!([]),
+        format!("first leads call returns empty mechanic_counts: {first}"),
+    )?;
+    ensure_eq(
+        at(&first, "/rows")?,
+        &json!([]),
+        format!("first leads call returns empty rows: {first}"),
+    )?;
+    ensure(
+        second.get("overview").is_none(),
+        format!("second leads call omits overview: {second}"),
+    )?;
+    ensure_eq(
+        &second
+            .get("mechanic_counts")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::len),
+        &Some(8),
+        format!("second leads call returns all 8 built-ins: {second}"),
+    )?;
+    Ok(())
 }
 
 /// Live stdio lifecycle for `project_control`: `health` reports `disabled` on
