@@ -33,18 +33,6 @@ pub(crate) fn exceeds_input_bytes(value: &str, max_bytes: usize) -> bool {
     value.len() > max_bytes
 }
 
-/// Returns a compact BLAKE3 hex identifier for correlating values across stderr
-/// log lines without printing long raw strings or full filesystem paths.
-pub(crate) fn redacted_log_id(value: impl AsRef<[u8]>) -> String {
-    blake3::hash(value.as_ref()).to_hex().to_string()
-}
-
-/// Returns a stable BLAKE3 hex identifier for correlating a filesystem path
-/// across structured server log lines.
-pub(crate) fn redacted_path(path: &std::path::Path) -> String {
-    redacted_log_id(path.to_string_lossy().as_bytes())
-}
-
 /// Serializes tests that mutate process-global environment variables
 /// (`SLUGTHUG_HOME`, `HOME`, `SLUGAUDIT_*`) so parallel test threads cannot
 /// observe each other's mutations.

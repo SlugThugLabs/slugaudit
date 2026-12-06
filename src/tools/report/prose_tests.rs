@@ -63,8 +63,15 @@ fn a_freshly_enabled_project_reports_no_parser_failure_for_its_generated_gitigno
     )
     .check("project_control on succeeds")?;
     ensure(
-        project.path().join(".gitignore").is_file(),
-        "`on` wrote the .gitignore",
+        project
+            .path()
+            .join(".planning/slugaudit/.gitignore")
+            .is_file(),
+        "`on` wrote .planning/slugaudit/.gitignore",
+    )?;
+    ensure(
+        !project.path().join(".gitignore").exists(),
+        "`on` did not create a root .gitignore",
     )?;
     let response = report(
         &Parameters(ReportRequest { path }),
@@ -85,8 +92,8 @@ fn a_freshly_enabled_project_reports_no_parser_failure_for_its_generated_gitigno
     )?;
     ensure_eq(
         &response.completeness.prose_files_not_parsed,
-        &1,
-        "the generated .gitignore is the only prose file not parsed (.planning/ is excluded)",
+        &0,
+        "no prose files indexed (.planning/ is excluded)",
     )?;
     Ok(())
 }

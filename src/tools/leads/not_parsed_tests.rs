@@ -36,6 +36,7 @@ fn leads_request(project: &tempfile::TempDir, mechanic: Option<&str>) -> LeadsRe
         limit: None,
         cursor: None,
         mode: LeadMode::Full,
+        sort: LeadSort::Path,
         page_bytes: None,
         legacy_paging: crate::tools::LegacyPaging::default(),
     }
@@ -45,7 +46,7 @@ fn run_leads(
     request: LeadsRequest,
     manager: &crate::sync::SourceSyncManager,
 ) -> TestResult<LeadsResponse> {
-    super::tests::mark_overview_seen(manager, request.path.as_deref()).check("mark overview")?;
+    super::tests::seed_test_mechanics(manager, request.path.as_deref()).check("seed mechanics")?;
     Ok(leads(
         &Parameters(request),
         &crate::progress::NoopProgressSink,
@@ -355,6 +356,7 @@ fn custom_mechanic_stopped_at_zero_files_reports_empty_covers() -> TestResult {
             legacy_paging: crate::tools::LegacyPaging::default(),
             id: Some("py_eval".to_owned()),
             language: Some("python".to_owned()),
+            weight: None,
             query: Some(
                 r#"(call function: (identifier) @callee (#eq? @callee "eval"))"#.to_owned(),
             ),

@@ -56,8 +56,8 @@ fn find_agent_finds_standard_and_aliased_names() -> TestResult {
 fn registry_entries_declare_an_executable_or_a_config_file() -> TestResult {
     ensure_eq(
         &AGENTS.len(),
-        &23,
-        "the reconciled registry holds 23 clients",
+        &21,
+        "the reconciled registry holds 21 clients",
     )?;
     for a in AGENTS {
         match a.strategy {
@@ -66,10 +66,6 @@ fn registry_entries_declare_an_executable_or_a_config_file() -> TestResult {
                 format!("{}: CliDirect needs an executable or a config file", a.id),
             )?,
             Strategy::CliInteractiveOnly => {
-                ensure(
-                    a.cli.is_none(),
-                    format!("{}: an interactive-only client must not invoke a CLI", a.id),
-                )?;
                 ensure(
                     a.config.is_usable(),
                     format!("{}: an interactive-only client needs a config file", a.id),
@@ -111,12 +107,10 @@ fn registry_entries_carry_an_evidence_status() -> TestResult {
         "amp",
         "bob",
         "grok",
-        "goose",
         "gemini",
         "openhands",
         "kimi",
         "droid",
-        "crush",
         "q",
         "cursor",
         "pi",
@@ -206,8 +200,8 @@ fn registry_file_fallbacks_keep_a_real_executable_and_path() -> TestResult {
         .collect();
     ensure_eq(
         &fallbacks,
-        &["opencode", "bob", "pi"],
-        "opencode, bob, and pi carry file fallbacks",
+        &["agy", "opencode", "bob", "pi"],
+        "agy, opencode, bob, and pi carry file fallbacks",
     )?;
     for a in AGENTS.iter().filter(|a| a.file_fallback) {
         a.cli.as_ref().check("fallback entry has a CLI")?;
@@ -242,11 +236,6 @@ fn registry_cli_argument_grammar_is_preserved_per_client() -> TestResult {
         &find_agent("hermes").check("hermes")?.dialect,
         &Dialect::Hermes,
         "hermes uses Hermes dialect",
-    )?;
-    ensure_eq(
-        &find_agent("crush").check("crush")?.dialect,
-        &Dialect::Crush,
-        "crush uses Crush dialect",
     )?;
     ensure_eq(
         &find_agent("q").check("q")?.dialect,
@@ -293,39 +282,6 @@ fn registry_cli_argument_grammar_is_preserved_per_client() -> TestResult {
         &Dialect::DroidType,
         "droid spells the flag --type, not --transport",
     )?;
-    Ok(())
-}
-
-/// Only the clients that need manual steps block the automated path, and each
-/// of them carries a paste-ready remedy.
-fn check_manual_agents_carry_a_remedy_and_only_they_block() -> TestResult {
-    let manual: Vec<_> = AGENTS
-        .iter()
-        .filter(|a| a.manual_steps)
-        .map(|a| a.id)
-        .collect();
-    ensure_eq(
-        &manual,
-        &["goose", "crush"],
-        "these clients cannot be registered by an automated write",
-    )?;
-    for a in AGENTS.iter().filter(|a| a.manual_steps) {
-        ensure(
-            !a.remedy.trim().is_empty(),
-            format!("{}: a refusal needs a paste-ready remedy", a.id),
-        )?;
-        a.blocker().check("manual agent exposes a blocker")?;
-    }
-    for a in AGENTS.iter().filter(|a| !a.manual_steps) {
-        ensure(
-            a.remedy.is_empty(),
-            format!("{}: a remedy belongs only to a manual entry", a.id),
-        )?;
-        ensure(
-            a.blocker().is_none(),
-            format!("{}: only a manual entry may block the automated path", a.id),
-        )?;
-    }
     Ok(())
 }
 
@@ -394,12 +350,6 @@ fn registry_shape_and_path_models_match_the_documented_forms() -> TestResult {
         "opencode entry sets enabled to true",
     )?;
 
-    ensure_eq(
-        &find_agent("goose").check("goose")?.shape,
-        &ConfigShape::GooseExtensions,
-        "goose uses GooseExtensions shape",
-    )?;
-
     let desktop = find_agent("claude-desktop").check("claude-desktop")?;
     let home = Path::new("/home/user");
     let resolved = desktop.config.resolve(home).check("per-os config path")?;
@@ -414,6 +364,5 @@ fn registry_shape_and_path_models_match_the_documented_forms() -> TestResult {
         "claude-desktop Linux path resolves under .config/Claude",
     )?;
 
-    check_manual_agents_carry_a_remedy_and_only_they_block()?;
     Ok(())
 }

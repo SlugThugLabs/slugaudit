@@ -73,8 +73,8 @@ define_error_codes! {
     /// Unknown mechanic id passed to `leads` or `mechanic`.
     UnknownMechanic => (
         "unknown_mechanic",
-        "call leads with only `path` to list every valid mechanic id with its count, then retry \
-         with one of them"
+        "call `mechanic` with {\"action\":\"list\",\"path\":\"<project>\"} to see registered \
+         mechanics, or register one with `mechanic` {\"action\":\"add\",...}"
     ),
     /// SQL text exceeded `max_query_sql_bytes`.
     SqlTooLarge => (

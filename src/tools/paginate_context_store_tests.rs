@@ -149,8 +149,8 @@ fn result_store_surface_stored_project_label_is_the_root_path_id_of_the_logs() -
     let root = std::fs::canonicalize(project.path()).check("canonical root")?;
     ensure_eq(
         &label,
-        &crate::util::redacted_path(&root),
-        "label == crate::util::redacted_path(&root)",
+        &root.display().to_string(),
+        "label == root.display().to_string()",
     )?;
     Ok(())
 }

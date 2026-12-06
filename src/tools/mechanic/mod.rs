@@ -1,11 +1,12 @@
 //! `mechanic` — the auditor registers, removes and lists its own mechanics.
 //!
-//! The built-ins are counting primitives, not a checklist: what counts as a
+//! SlugAudit ships no preset leads or built-in checklists: what counts as a
 //! signal in a codebase is the auditor's decision, and this tool is where it
-//! records one. An entry is a Tree-sitter query with exactly one capture over
-//! one language; `leads` counts and pages it beside the built-ins, and
-//! `report` lists it. Entries are scoped per canonical project root in memory
-//! and end when `project_control off` runs or this server exits.
+//! records and weights them. An entry is a Tree-sitter query with exactly one
+//! capture over one language; `leads` counts and ranks files by the model's
+//! weights, and `report` lists every registered entry. Entries are scoped per
+//! canonical project root in memory and end when `project_control off` runs or
+//! this server exits.
 
 pub(in crate::tools) mod catalog;
 mod list;
@@ -29,29 +30,19 @@ use serde::{Deserialize, Serialize};
 /// (`mechanic_catalog`) run, so an oversized value is never copied or echoed.
 const MAX_FIELD_BYTES: usize = 64 * 1024;
 
-/// Where a mechanic comes from. Listings are ordered session, then builtin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum MechanicSource {
-    /// Registered with `mechanic add` on this server; ends when it exits.
-    Session,
-    /// Shipped with SlugAudit; can never be removed or overridden.
-    Builtin,
-}
-
-/// One mechanic in the catalogue.
-#[derive(Debug, Serialize, JsonSchema)]
+/// One session mechanic in the catalogue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MechanicListing {
     /// The id `leads` takes as `mechanic`.
     pub id: String,
-    /// Where the entry comes from.
-    pub source: MechanicSource,
-    /// The author's note; `null` for a built-in.
-    pub note: Option<String>,
-    /// The grammar a registered entry runs on; `null` for a built-in.
-    pub language: Option<String>,
-    /// A registered entry's Tree-sitter query; `null` for a built-in.
-    pub query: Option<String>,
+    /// The grammar this entry runs on (`rust`, `python`, ...).
+    pub language: String,
+    /// Relative priority weight (`1..=1000`) used by `leads` to score files.
+    pub weight: u32,
+    /// Tree-sitter S-expression with one capture.
+    pub query: String,
+    /// The auditor's note describing what it counts.
+    pub note: String,
 }
 
 /// What a `mechanic` call does.
@@ -91,7 +82,7 @@ pub struct MechanicRequest {
     #[schemars(skip)]
     pub legacy_paging: LegacyPaging,
     /// `add`/`remove`: the entry id, 1-64 characters of `a-z`, `0-9`, `_`.
-    /// It can never be a built-in's id or one already registered.
+    /// Must be unique within this project's session.
     #[serde(default)]
     pub id: Option<String>,
     /// `add`: the grammar the query compiles against and the indexed files
@@ -100,6 +91,10 @@ pub struct MechanicRequest {
     /// a pack alias such as `shell` (use `bash`). Prose is refused.
     #[serde(default)]
     pub language: Option<String>,
+    /// `add`: optional relative priority weight (`1..=1000`, default `1`) used
+    /// by `leads` to compute per-file scores (`sum(matches * weight)`).
+    #[serde(default)]
+    pub weight: Option<u32>,
     /// `add`: a Tree-sitter S-expression with exactly one capture, e.g.
     /// `(call function: (identifier) @callee (#eq? @callee "eval"))`. Each
     /// distinct captured node is one row. At most `max_structure_query_bytes`
@@ -130,23 +125,13 @@ pub struct MechanicResponse {
     pub action: MechanicAction,
     /// `add`/`remove`: the id the action applied to; `null` for `list`.
     pub id: Option<String>,
-    /// `add`/`remove`: where that entry lives (or lived).
-    pub source: Option<MechanicSource>,
-    /// Every mechanic after the call: session entries for this project (oldest
-    /// first), then the built-ins.
+    /// Every registered mechanic for this project after the call, oldest first.
     pub mechanics: Vec<MechanicListing>,
-    /// `add` only: the response `leads` returns for `mechanic` = `id` at the
-    /// current revision — complete counts (`mechanic_counts`: the built-ins
-    /// and the new entry with its `count`, `files` and `covers`), the first
-    /// page of `rows` under the shared `page` contract (`page.total`,
-    /// `page.cursor`, `page.revision_id`; or `rows: []` with no cursor when
-    /// `limit` is `0`), `files_total`, `files_covered` and `files_not_parsed`.
-    /// Page on with `leads`, passing `page.cursor`.
+    /// `add` only: the `leads` response for `mechanic` = `id` at the current
+    /// revision (or `rows: []` with no cursor when `limit` is `0`). Page on
+    /// with `leads`, passing `page.cursor`.
     pub first_count: Option<LeadsResponse>,
-    /// `list` only: the shared paging block for `mechanics`. While
-    /// `page.cursor` is present, repeat the call with only that `cursor`;
-    /// every page reports the `revision_id` and `mechanics` order of page one.
-    /// `add` and `remove` return the whole catalogue and no `page`.
+    /// `list` only: the shared paging block for `mechanics`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<Page>,
 }
@@ -156,10 +141,10 @@ pub struct MechanicResponse {
 /// # Errors
 ///
 /// `invalid_params` for an inactive project, a missing or oversized field, an
-/// id that is a built-in's or already registered, a query that does not
-/// compile, does not name exactly one capture, or produces an incomplete trial
-/// scan, an unknown or prose language, a full session list, or a `remove` of a
-/// built-in or an unknown id; an internal error for a failed sync or read.
+/// id already registered, invalid `weight`, a query that does not compile,
+/// does not name exactly one capture, or produces an incomplete trial scan, an
+/// unknown or prose language, a full session list, or a `remove` of an unknown
+/// id; an internal error for a failed sync or read.
 pub fn mechanic(
     request: &Parameters<MechanicRequest>,
     sink: &dyn ProgressSink,
@@ -185,29 +170,26 @@ pub fn mechanic(
     })?;
     let root = super::project_root(path)?;
     let limits = super::limits_for_root(&root)?;
-    let (id, source, first_count) = match action {
+    let (id, first_count) = match action {
         MechanicAction::List => return list::list(request, sink, manager).map(Json),
         MechanicAction::Add => {
-            let (id, source, first_count) =
-                add(request, path, root.as_path(), &limits, sink, manager)?;
-            (Some(id), Some(source), Some(first_count))
+            let (id, first_count) = add(request, path, root.as_path(), &limits, sink, manager)?;
+            (Some(id), Some(first_count))
         }
         MechanicAction::Remove => {
-            let (id, source) = remove(request, path, root.as_path(), sink, manager)?;
-            (Some(id), Some(source), None)
+            let id = remove(request, path, root.as_path(), sink, manager)?;
+            (Some(id), None)
         }
     };
     let catalog = mechanic_catalog::load(manager.session_mechanics(), root.as_path())?;
     tracing::info!(
         action = ?action,
-        source = ?source,
         registered = catalog.custom.len(),
         "mechanic call completed"
     );
     Ok(Json(MechanicResponse {
         action,
         id,
-        source,
         mechanics: catalog.listings(),
         first_count,
         page: None,

@@ -62,7 +62,7 @@ fn is_connected_never_spawns_a_client_cli() -> TestResult {
 #[test]
 fn a_client_without_a_config_path_is_not_detected_as_connected() -> TestResult {
     let home = tempfile::tempdir().check("home")?;
-    for id in ["agy", "amp", "q"] {
+    for id in ["amp", "q"] {
         let agent = find_agent(id).check("agent")?;
         ensure(
             !agent

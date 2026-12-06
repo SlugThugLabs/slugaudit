@@ -11,7 +11,7 @@
       "returned": 2,
       "total": 3,
       "complete": false,
-      "cursor": "v1.6354b047-d94a-4102-b184-6eca80925fc2.dbd6a138-0499-49f1-a5d4-bfca9d326b03.2",
+      "cursor": "v1.6db4e408-c60a-4d32-a9b6-0ed3e5b95ef9.14fa1355-e285-4ba8-8745-b8a733ebd06a.2",
       "completeness": "complete",
       "page_bytes": 65536,
       "bytes_used": 140,
@@ -21,93 +21,31 @@
     "mechanic_counts": [
       {
         "mechanic": "println_calls",
-        "source": "session",
-        "note": "println macro calls",
+        "weight": 1,
         "count": 3,
+        "score": 3,
         "files": 3,
         "covers": [
           "rust"
-        ]
+        ],
+        "note": "println macro calls"
+      }
+    ],
+    "ranked_files": [
+      {
+        "file": "mod0.rs",
+        "score": 1,
+        "hits": 1
       },
       {
-        "mechanic": "unwrap_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
+        "file": "mod1.rs",
+        "score": 1,
+        "hits": 1
       },
       {
-        "mechanic": "expect_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 3,
-        "files": 3,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "panic_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "todo_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "assert_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "diagnostics",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "comment_markers",
-        "source": "builtin",
-        "note": null,
-        "count": 15,
-        "files": 3,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "credential_files",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
+        "file": "mod2.rs",
+        "score": 1,
+        "hits": 1
       }
     ],
     "notices": [],

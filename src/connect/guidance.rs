@@ -63,12 +63,8 @@ fn platform_note(agent: &AgentDef) -> Option<String> {
     })
 }
 
-/// The paste-ready remedy for a refusal, or an honest pointer when the entry
-/// has none.
-fn remedy(agent: &AgentDef, binary: &Path) -> String {
-    if let Some(remedy) = agent.guidance(binary) {
-        return remedy;
-    }
+/// An honest pointer for a refusal.
+fn remedy(_agent: &AgentDef, binary: &Path) -> String {
     match binary_text(binary) {
         Ok(text) => format!(
             "no verified automated instructions for this client; re-check the docs link below \
@@ -78,14 +74,11 @@ fn remedy(agent: &AgentDef, binary: &Path) -> String {
     }
 }
 
-/// What the user should do by hand: the registry remedy when documented, else
-/// advice that matches what actually happened. `attempted` is the command a
-/// client CLI rejected — a CLI that ran is already installed, so advising an
-/// install there would describe work that is done.
-fn hand_instructions(agent: &AgentDef, binary: &Path, attempted: Option<&str>) -> String {
-    if let Some(remedy) = agent.guidance(binary) {
-        return remedy;
-    }
+/// What the user should do by hand: advice that matches what actually
+/// happened. `attempted` is the command a client CLI rejected — a CLI that ran
+/// is already installed, so advising an install there would describe work that
+/// is done.
+fn hand_instructions(agent: &AgentDef, attempted: Option<&str>) -> String {
     match attempted {
         Some(command) => format!(
             "the client rejected the registration; read the failure above, fix the cause, \
@@ -101,10 +94,7 @@ fn hand_instructions(agent: &AgentDef, binary: &Path, attempted: Option<&str>) -
 
 /// The manual advice when the client's own CLI is absent from `PATH`:
 /// installing it is the missing step.
-fn absent_instructions(agent: &AgentDef, binary: &Path, cli: &str, command: &str) -> String {
-    if let Some(remedy) = agent.guidance(binary) {
-        return remedy;
-    }
+fn absent_instructions(agent: &AgentDef, cli: &str, command: &str) -> String {
     format!(
         "install `{cli}` and re-run `slugaudit connect {}`, or run this yourself:\n  {command}",
         agent.id
@@ -122,13 +112,9 @@ pub(super) fn config_writable(agent: &AgentDef) -> bool {
 #[must_use]
 pub(super) fn refusal(agent: &AgentDef, binary: &Path, home: Option<&Path>) -> ConnectError {
     let mut reason = format!(
-        "no automated write is possible for {}: ",
+        "no automated write is possible for {}: its registration mechanism could not be established",
         target(agent, home),
     );
-    match agent.blocker() {
-        Some(blocker) => reason.push_str(blocker),
-        None => reason.push_str("its registration mechanism could not be established"),
-    }
     if let Some(note) = platform_note(agent) {
         reason.push_str(". ");
         reason.push_str(&note);
@@ -153,16 +139,11 @@ fn push_provenance(reason: &mut String, agent: &AgentDef) {
 
 /// The client's executable is not on PATH, so nothing can be attempted.
 #[must_use]
-pub(super) fn cli_absent(
-    agent: &AgentDef,
-    binary: &Path,
-    cli: &str,
-    command: &str,
-) -> ConnectError {
+pub(super) fn cli_absent(agent: &AgentDef, cli: &str, command: &str) -> ConnectError {
     let mut reason = format!(
         "`{cli}` was not found on PATH, so slugaudit cannot register with {} automatically.\n{}",
         agent.display_name,
-        absent_instructions(agent, binary, cli, command)
+        absent_instructions(agent, cli, command)
     );
     push_provenance(&mut reason, agent);
     ConnectError::UnsupportedAgent {
@@ -184,7 +165,6 @@ pub(super) fn success_lines(agent: &AgentDef, action: &str) -> Vec<String> {
 /// finish by hand, and the provenance — never a bare error.
 pub(super) fn failure_lines(
     agent: &AgentDef,
-    binary: &Path,
     attempted: &str,
     hint: Option<&str>,
     why: &str,
@@ -193,7 +173,7 @@ pub(super) fn failure_lines(
         "slugaudit could not register with {}.\n  Tried: {attempted}\n  Failed: {why}\n  \
          Do it by hand: {}",
         agent.display_name,
-        hand_instructions(agent, binary, hint)
+        hand_instructions(agent, hint)
     );
     push_provenance(&mut reason, agent);
     reason.split('\n').map(str::to_owned).collect()

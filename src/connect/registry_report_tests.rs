@@ -76,17 +76,6 @@ fn every_refusal_carries_a_remedy_and_the_source_it_came_from() -> TestResult {
             ),
         )?;
     }
-    for a in AGENTS.iter().filter(|a| a.manual_steps) {
-        let text = refusal_text(a);
-        let remedy = a.guidance(Path::new("/bin/slugaudit")).check("remedy")?;
-        ensure(
-            text.contains(&remedy),
-            format!(
-                "{}: refusal must carry the paste-ready remedy: {text}",
-                a.id
-            ),
-        )?;
-    }
     Ok(())
 }
 
@@ -117,7 +106,6 @@ fn success_and_failure_reports_always_name_their_source() -> TestResult {
 
         let failed = super::super::guidance::failure_lines(
             a,
-            Path::new("/bin/slugaudit"),
             "claude mcp add slugaudit -- /bin/slugaudit",
             Some("claude mcp add slugaudit -- /bin/slugaudit"),
             "exit status 1",
@@ -204,10 +192,6 @@ fn non_json_client_configs_are_detected_without_a_format_warning() -> TestResult
             "hermes",
             "mcp_servers:\n  slugaudit:\n    command: /bin/slugaudit\n",
         ),
-        (
-            "goose",
-            "extensions:\n  slugaudit:\n    cmd: /bin/slugaudit\n",
-        ),
     ] {
         let home = tempfile::tempdir().check("temp dir")?;
         let agent = find_agent(id).check("agent is registered")?;
@@ -247,14 +231,6 @@ fn hash_comments_mentioning_slugaudit_do_not_false_positive_in_non_json_configs(
         (
             "hermes",
             "# slugaudit removed\nmcp_servers:\n  other:\n    command: /bin/other # slugaudit\n",
-        ),
-        (
-            "goose",
-            "# extensions:\n#   slugaudit:\nextensions:\n  other:\n    cmd: /bin/other # slugaudit\n",
-        ),
-        (
-            "crush",
-            "# mcp add slugaudit --command /bin/slugaudit\necho ready # slugaudit\n",
         ),
     ] {
         let home = tempfile::tempdir().check("temp dir")?;
@@ -311,13 +287,13 @@ fn a_malformed_json_config_for_a_json_client_is_a_probe_failure_not_connected() 
 }
 
 #[test]
-fn an_unreadable_goose_config_is_a_probe_failure_that_says_why() -> TestResult {
+fn an_unreadable_hermes_config_is_a_probe_failure_that_says_why() -> TestResult {
     let home = tempfile::tempdir().check("temp dir")?;
-    let goose = find_agent("goose").check("goose is registered")?;
-    let config = goose
+    let hermes = find_agent("hermes").check("hermes is registered")?;
+    let config = hermes
         .config
         .resolve(home.path())
-        .check("goose config path")?;
+        .check("hermes config path")?;
     std::fs::create_dir_all(config.parent().check("config parent")?).check("mkdir")?;
     let over_cap = usize::try_from(crate::util::MAX_FOREIGN_TEXT_BYTES)
         .check("cap fits")?
@@ -325,11 +301,11 @@ fn an_unreadable_goose_config_is_a_probe_failure_that_says_why() -> TestResult {
         .check("cap plus one fits")?;
     std::fs::write(&config, vec![b' '; over_cap]).check("write oversized config")?;
 
-    let failure = goose
+    let failure = hermes
         .is_connected(Some(home.path()))
         .check_err("an oversized config cannot be judged")?;
 
-    ensure_eq(&failure.path, &config, "probe failure names goose config")?;
+    ensure_eq(&failure.path, &config, "probe failure names hermes config")?;
     ensure(
         failure.source.to_string().contains("-byte cap"),
         format!("{failure}"),
@@ -345,13 +321,17 @@ fn disconnect_fails_when_the_client_config_cannot_be_stat_ed() -> TestResult {
 
     let result = crate::connect::disconnect_agent(&cursor, Some(home.path()));
 
-    let Err(crate::cli::ConnectError::Io(error)) = result else {
-        return Err(format!("expected Io, got {result:?}")).check("unexpected outcome");
+    let Err(crate::cli::ConnectError::Probe(failure)) = result else {
+        return Err(format!("expected Probe, got {result:?}")).check("unexpected outcome");
     };
+    ensure_eq(&failure.agent, &"cursor", "probe failure names cursor")?;
     ensure_eq(
-        &error.kind(),
+        &failure.source.kind(),
         &std::io::ErrorKind::NotADirectory,
-        format!("the stat failure's cause must reach the caller: {error}"),
+        format!(
+            "the stat failure's cause must reach the caller: {}",
+            failure.source
+        ),
     )?;
     Ok(())
 }

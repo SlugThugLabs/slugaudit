@@ -1,6 +1,4 @@
-//! `leads` — unranked mechanical observations about an indexed project.
-
-// Owner decision (2026-10-31): when the tool hands the model findings or a checklist, the model starts to treat running the tool as doing the audit, so built-in leads only count and never rank or give verdicts.
+//! `leads` — model-defined, weighted mechanical observations about an indexed project.
 
 mod coverage;
 pub(in crate::tools) mod custom;
@@ -8,7 +6,7 @@ pub(in crate::tools) mod mechanics;
 mod overview;
 pub(in crate::tools) mod page;
 mod produce;
-pub(in crate::tools) mod query;
+mod ranking;
 mod stored;
 mod types;
 
@@ -27,14 +25,15 @@ use page::Cut;
 use rmcp::ErrorData;
 use rmcp::handler::server::wrapper::{Json, Parameters};
 pub use types::{
-    CompactLeadRow, FileCount, LeadMode, LeadRow, LeadRows, LeadsRequest, LeadsResponse,
-    MechanicCount,
+    CompactLeadRow, FileCount, LeadMode, LeadRow, LeadRows, LeadSort, LeadsRequest, LeadsResponse,
+    MechanicCount, RankedFile,
 };
 pub(in crate::tools) use types::{MAX_DETAIL_CHARS, clip_detail};
 
 const MAX_FILTER_BYTES: usize = 8 * 1024;
 
-/// Unranked mechanical observations from the project's current revision.
+/// Counts, weighted hotspot rankings, and paged rows from the project's
+/// registered session mechanics.
 ///
 /// # Errors
 ///
@@ -76,14 +75,9 @@ fn leads_with_optional_limits(
             };
             let session = manager.session_mechanics();
             let catalog = mechanic_catalog::load(session, root.as_path())?;
-            if session.needs_leads_overview(root.as_path())? {
+            if catalog.custom.is_empty() {
                 let size = PageSize::resolve(request.page_bytes, &loaded_limits)?;
-                resolve_selected(request.mechanic.as_deref(), &catalog)?;
-                if let Some(response) =
-                    overview::try_serve(path, root.as_path(), request.mode, size, sink, manager)?
-                {
-                    return Ok(response);
-                }
+                return overview::serve(path, request.mode, size, sink, manager);
             }
             (loaded_limits, catalog)
         }
@@ -147,6 +141,7 @@ fn run_leads(
             catalog,
             selected: resolve_selected(request.mechanic.as_deref(), catalog)?,
             mode: request.mode,
+            sort: request.sort,
             pattern: request.pattern.as_deref(),
             deadline: deadline_after(limits.max_structure_execution_time),
             counts_only,
@@ -192,9 +187,6 @@ mod page_tests;
 mod line_tests;
 
 #[cfg(test)]
-mod marker_tests;
-
-#[cfg(test)]
 mod language_tests;
 
 #[cfg(test)]
@@ -208,3 +200,6 @@ mod detail_tests;
 
 #[cfg(test)]
 mod overview_tests;
+
+#[cfg(test)]
+mod ranking_tests;

@@ -77,7 +77,7 @@ fn schema_arrays_are_compared_by_position() -> TestResult {
 }
 
 #[test]
-fn every_live_tool_carries_a_title_a_description_and_both_schemas() -> TestResult {
+fn every_live_tool_carries_title_description_input_schema_and_omits_output_schema() -> TestResult {
     let tools = slugaudit_mcp_rust::server::tool_surface();
 
     ensure_eq(&tools.len(), &10, "the surface is the ten advertised tools")?;
@@ -90,13 +90,9 @@ fn every_live_tool_carries_a_title_a_description_and_both_schemas() -> TestResul
             !tool.input_schema.is_empty(),
             format!("{} has no input schema", tool.name),
         )?;
-        let schema = tool
-            .output_schema
-            .as_ref()
-            .check("every tool declares its output schema")?;
         ensure(
-            schema.contains_key("properties"),
-            format!("{} output schema has no properties", tool.name),
+            tool.output_schema.is_none(),
+            format!("{} must omit output_schema", tool.name),
         )?;
     }
     Ok(())

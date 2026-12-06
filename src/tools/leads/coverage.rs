@@ -1,33 +1,16 @@
 //! Language-coverage denominators and unparsed-file counts for `leads`.
 
-use super::mechanics::Reads;
 use crate::tools::PARSER_FAILURE_PREDICATE;
 use crate::tools::context::internal_error;
 use crate::tools::sql_predicates::PARSED_FILES;
 use rmcp::ErrorData;
 use rusqlite::{Transaction, params_from_iter};
 
-const ALL_FILES: &str = "language IS NOT NULL";
-
 pub(in crate::tools) struct LanguagesRead {
     parsed: Vec<String>,
-    paths: Vec<String>,
 }
 
 impl LanguagesRead {
-    pub(super) fn covers(&self, reads: Reads) -> Vec<String> {
-        match reads {
-            Reads::Calls => self
-                .parsed
-                .iter()
-                .filter(|lang| crate::evidence::call_languages().any(|call| call == lang.as_str()))
-                .cloned()
-                .collect(),
-            Reads::ParsedFiles => self.parsed.clone(),
-            Reads::Paths => self.paths.clone(),
-        }
-    }
-
     pub(super) fn covers_language(&self, language: &str) -> Vec<String> {
         self.parsed
             .iter()
@@ -51,7 +34,6 @@ pub(super) fn languages_read(
 ) -> Result<LanguagesRead, ErrorData> {
     Ok(LanguagesRead {
         parsed: distinct_languages(tx, PARSED_FILES, glob)?,
-        paths: distinct_languages(tx, ALL_FILES, glob)?,
     })
 }
 

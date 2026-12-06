@@ -1,8 +1,8 @@
 //! Shared SQL `WHERE` predicates and GLOB compilation across `report`, `leads`,
 //! and `structure` so all three tools evaluate file-set rules identically.
 
-/// Single definition of "this path looks like a credential file", shared by
-/// `report`'s count and `leads`' `credential_files` rows.
+/// Single definition of "this path looks like a credential file", used by
+/// `report`'s `credential_pattern_file_count`.
 pub(crate) const CREDENTIAL_PATH_PREDICATE: &str = "lower(path) LIKE '%.env' \
     OR lower(path) LIKE '%.env.%' \
     OR lower(path) LIKE '%.pem' \

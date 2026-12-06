@@ -55,7 +55,7 @@ pub struct ProjectControlResponse {
     /// Present when action was `"on"` and an initial import ran.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub import: Option<ImportReport>,
-    /// What `"on"` did about the project-root `.gitignore`. Absent for `"off"`.
+    /// What `"on"` did about `.planning/slugaudit/.gitignore`. Absent for `"off"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gitignore: Option<GitignoreReport>,
     /// Present only when `"on"` found a corrupt or outdated project database
@@ -64,12 +64,12 @@ pub struct ProjectControlResponse {
     pub database_discard: Option<sync::DatabaseDiscard>,
 }
 
-/// What enabling a project did about its root `.gitignore`.
+/// What enabling a project did about `.planning/slugaudit/.gitignore`.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct GitignoreReport {
     /// One of `"added"`, `"already_ignored"`, or `"not_written"`.
     pub status: GitignoreStatus,
-    /// Absolute path of the project-root `.gitignore` that was inspected.
+    /// Absolute path of `.planning/slugaudit/.gitignore` that was inspected.
     pub path: String,
     /// Why nothing was written (`"not_written"` only).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -80,9 +80,9 @@ pub struct GitignoreReport {
 #[derive(Debug, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GitignoreStatus {
-    /// The ignore rule was appended to the project-root `.gitignore`.
+    /// `*` was written to `.planning/slugaudit/.gitignore`.
     Added,
-    /// An equivalent rule was already present; the file was left untouched.
+    /// `*` was already active; the file was left untouched.
     AlreadyIgnored,
     /// Nothing was written and the project is enabled anyway.
     NotWritten,

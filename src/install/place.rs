@@ -133,6 +133,25 @@ pub(crate) fn place_staged_binary(staged: &Path, target: &Path) -> Result<(), Pl
     Ok(())
 }
 
+fn hash_file(path: &Path) -> std::io::Result<(u64, blake3::Hash)> {
+    let mut file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let mut hasher = blake3::Hasher::new();
+    std::io::copy(&mut file, &mut hasher)?;
+    Ok((len, hasher.finalize()))
+}
+
+fn files_have_same_hash(a: &Path, b: &Path) -> std::io::Result<bool> {
+    let (len_a, hash_a) = hash_file(a)?;
+    let file_b = std::fs::File::open(b)?;
+    if file_b.metadata()?.len() != len_a {
+        return Ok(false);
+    }
+    drop(file_b);
+    let (_, hash_b) = hash_file(b)?;
+    Ok(hash_a == hash_b)
+}
+
 fn place(staged: &Path, target: &Path) -> Result<(), PlaceError> {
     let step = |action, path: &Path| {
         let path = path.to_path_buf();
@@ -145,7 +164,11 @@ fn place(staged: &Path, target: &Path) -> Result<(), PlaceError> {
     make_executable(staged).map_err(step("mark executable", staged))?;
     sync_staged_file(staged).map_err(step("sync the staged binary", staged))?;
     let previous = target.with_file_name(PREVIOUS_BINARY_NAME);
-    retain_previous_binary(target).map_err(step("retain the previous binary at", &previous))?;
+    let same_binary = target.try_exists().is_ok_and(|exists| exists)
+        && files_have_same_hash(staged, target).is_ok_and(|same| same);
+    if !same_binary {
+        retain_previous_binary(target).map_err(step("retain the previous binary at", &previous))?;
+    }
     std::fs::rename(staged, target).map_err(step("move the new binary to", target))?;
     if let Some(parent) = target.parent() {
         sync_directory_best_effort(parent);

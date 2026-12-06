@@ -6,6 +6,37 @@ use crate::tools::query::{QueryRequest, query};
 use rmcp::handler::server::wrapper::Parameters;
 use slugaudit_test_check::{Check, TestResult, ensure, ensure_eq};
 use std::fs;
+use std::path::Path;
+
+fn register(
+    manager: &crate::sync::SourceSyncManager,
+    root: &Path,
+    id: &str,
+    language: &str,
+    query: &str,
+) -> TestResult {
+    crate::tools::mechanic::mechanic(
+        &Parameters(crate::tools::MechanicRequest {
+            path: Some(root.to_string_lossy().into_owned()),
+            action: Some(crate::tools::MechanicAction::Add),
+            cursor: None,
+            legacy_paging: crate::tools::LegacyPaging::default(),
+            id: Some(id.to_owned()),
+            language: Some(language.to_owned()),
+            weight: Some(1),
+            query: Some(query.to_owned()),
+            note: Some(format!("test {id}")),
+            limit: Some(0),
+            page_bytes: None,
+        }),
+        &crate::progress::NoopProgressSink,
+        manager,
+    )
+    .check("register mechanic")?;
+    Ok(())
+}
+
+const PY_EXPECT_QUERY: &str = r#"((call function: (attribute) @c (#match? @c "\.expect$")))"#;
 
 /// A Python file with one `expect` call (pexpect's idiom) on line 5, next
 /// to decoys in a comment and a string that must not count, and three other
@@ -28,22 +59,20 @@ fn python_project() -> TestResult<tempfile::TempDir> {
 #[test]
 fn leads_counts_python_calls_and_covers_lists_python() -> TestResult {
     let project = python_project()?;
+    let manager = crate::sync::SourceSyncManager::default();
+    register(
+        &manager,
+        project.path(),
+        "py_expect",
+        "python",
+        PY_EXPECT_QUERY,
+    )?;
 
-    let response = run(request(project.path(), Some("expect_calls")))?;
+    let response = run_on(&manager, request(project.path(), Some("py_expect")))?;
 
-    let expect = entry(&response, "expect_calls")?;
+    let expect = entry(&response, "py_expect")?;
     ensure_eq(&expect.count, &1, "expect.count == 1")?;
     ensure_eq(&expect.covers, &["python"], "expect.covers == [\"python\"]")?;
-    ensure_eq(
-        &entry(&response, "panic_calls")?.covers,
-        &["python"],
-        "entry(&response, \"panic_calls\")?.covers == [\"python\"]",
-    )?;
-    ensure_eq(
-        &count_of(&response, "panic_calls")?,
-        &0,
-        "count_of(&response, \"panic_calls\")? == 0",
-    )?;
     let rows = full_rows(&response)?;
     ensure_eq(&rows.len(), &1, "rows.len() == 1")?;
     ensure_eq(
@@ -120,51 +149,64 @@ fn call_mechanics_cover_no_language_for_a_project_without_call_extraction() -> T
     )
     .check("write ruby source")?;
 
-    let response = run(request(project.path(), None))?;
+    let manager = crate::sync::SourceSyncManager::default();
+    register(
+        &manager,
+        project.path(),
+        "rust_expect",
+        "rust",
+        r#"((call_expression function: (field_expression field: (field_identifier) @m)) (#eq? @m "expect"))"#,
+    )?;
+    register(&manager, project.path(), "rb_calls", "ruby", "(call) @c")?;
+    let response = run_on(&manager, request(project.path(), None))?;
 
-    // Ruby has no call query: the mechanic exists but measured nothing here,
-    // so it reports zero rather than disappearing — and an empty `covers`
-    // says the zero is unchecked, while comment markers did read Ruby.
     ensure_eq(
-        &count_of(&response, "expect_calls")?,
+        &count_of(&response, "rust_expect")?,
         &0,
-        "count_of(&response, \"expect_calls\")? == 0",
+        "count_of(&response, \"rust_expect\")? == 0",
     )?;
     ensure(
-        entry(&response, "expect_calls")?.covers.is_empty(),
-        "entry(&response, \"expect_calls\")?.covers.is_empty()",
+        entry(&response, "rust_expect")?.covers.is_empty(),
+        "entry(&response, \"rust_expect\")?.covers.is_empty()",
     )?;
     ensure_eq(
-        &entry(&response, "comment_markers")?.covers,
+        &entry(&response, "rb_calls")?.covers,
         &["ruby"],
-        "entry(&response, \"comment_markers\")?.covers == [\"ruby\"]",
+        "entry(&response, \"rb_calls\")?.covers == [\"ruby\"]",
     )?;
     Ok(())
 }
 
 #[test]
-fn covers_follows_the_pattern_and_keeps_both_call_languages_sorted() -> TestResult {
+fn covers_follows_the_pattern_filter() -> TestResult {
     let project = python_project()?;
     fs::write(
         project.path().join("lib.rs"),
         b"pub fn a(x: Option<u8>) -> u8 { x.expect(\"nope\") }\n",
     )
     .check("write rust source")?;
+    let manager = crate::sync::SourceSyncManager::default();
+    register(
+        &manager,
+        project.path(),
+        "py_expect",
+        "python",
+        PY_EXPECT_QUERY,
+    )?;
 
-    let everything = run(request(project.path(), None))?;
+    let everything = run_on(&manager, request(project.path(), None))?;
     let mut rust_only = request(project.path(), None);
     rust_only.pattern = Some("*.rs".to_owned());
-    let rust_only = run(rust_only)?;
+    let rust_only = run_on(&manager, rust_only)?;
 
     ensure_eq(
-        &entry(&everything, "expect_calls")?.covers,
-        &["python", "rust"],
-        "entry(&everything, \"expect_calls\")?.covers == [\"python\", \"rust\"]",
+        &entry(&everything, "py_expect")?.covers,
+        &["python"],
+        "entry(&everything, \"py_expect\")?.covers == [\"python\"]",
     )?;
-    ensure_eq(
-        &entry(&rust_only, "expect_calls")?.covers,
-        &["rust"],
-        "entry(&rust_only, \"expect_calls\")?.covers == [\"rust\"]",
+    ensure(
+        entry(&rust_only, "py_expect")?.covers.is_empty(),
+        "entry(&rust_only, \"py_expect\")?.covers.is_empty()",
     )?;
     Ok(())
 }
@@ -173,8 +215,16 @@ fn covers_follows_the_pattern_and_keeps_both_call_languages_sorted() -> TestResu
 fn leads_notices_the_untested_languages_the_counts_cover() -> TestResult {
     let project = python_project()?;
     fs::write(project.path().join("lib.rs"), "pub fn a() {}\n").check("write rust source")?;
+    let manager = crate::sync::SourceSyncManager::default();
+    register(
+        &manager,
+        project.path(),
+        "py_expect",
+        "python",
+        PY_EXPECT_QUERY,
+    )?;
 
-    let response = run(request(project.path(), None))?;
+    let response = run_on(&manager, request(project.path(), None))?;
 
     ensure_eq(
         &response.notices,
@@ -224,6 +274,7 @@ fn register_custom_mechanic(
             legacy_paging: crate::tools::LegacyPaging::default(),
             id: Some(id.to_owned()),
             language: Some(language.to_owned()),
+            weight: None,
             query: Some(query.to_owned()),
             note: Some("regression fixture".to_owned()),
             limit: None,

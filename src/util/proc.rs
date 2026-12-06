@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-const POLL_INTERVAL: Duration = Duration::from_millis(20);
+const WAITER_REAP_GRACE: Duration = Duration::from_secs(2);
 
 type PipeReceiver = mpsc::Receiver<std::io::Result<(Vec<u8>, bool)>>;
 
@@ -87,6 +87,7 @@ fn collect_pipe(
         return Ok((Vec::new(), false));
     };
     // KEEP saturating: an elapsed deadline leaves zero wait time and triggers TimedOut immediately.
+    // KEEP saturating: an elapsed deadline leaves zero wait time and triggers TimedOut immediately.
     let remaining = deadline.saturating_duration_since(Instant::now());
     let result = match rx.recv_timeout(remaining) {
         Ok(read) => read.map_err(BoundedProcError::Io),
@@ -144,18 +145,36 @@ pub(crate) fn run_bounded_command(
         .take()
         .map(|pipe| spawn_capped_reader(pipe, stderr_limit, true));
 
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() >= deadline => {
-                kill_and_reap(label, &mut child);
-                return Err(BoundedProcError::TimedOut { timeout });
-            }
-            Ok(None) => thread::sleep(POLL_INTERVAL),
-            Err(err) => {
-                kill_and_reap(label, &mut child);
-                return Err(BoundedProcError::Io(err));
-            }
+    let (wait_tx, wait_rx) = mpsc::channel();
+    let wait_handle = thread::spawn(move || {
+        if wait_tx.send(child.wait()).is_err() {
+            tracing::debug!("child waiter finished after caller timed out");
+        }
+    });
+
+    // KEEP saturating: an elapsed deadline leaves zero wait time and triggers TimedOut immediately.
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let status = match wait_rx.recv_timeout(remaining) {
+        Ok(Ok(status)) => {
+            join_waiter(label, wait_handle);
+            status
+        }
+        Ok(Err(err)) => {
+            kill_process_group(label, pid);
+            join_waiter(label, wait_handle);
+            return Err(BoundedProcError::Io(err));
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            kill_process_group(label, pid);
+            finish_killed_waiter(label, &wait_rx, wait_handle);
+            return Err(BoundedProcError::TimedOut { timeout });
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            kill_process_group(label, pid);
+            join_waiter(label, wait_handle);
+            return Err(BoundedProcError::Io(std::io::Error::other(format!(
+                "{label} waiter stopped without an exit status"
+            ))));
         }
     };
 
@@ -169,15 +188,28 @@ pub(crate) fn run_bounded_command(
     })
 }
 
-fn kill_and_reap(label: &str, child: &mut std::process::Child) {
-    if !kill_process_group(label, child.id())
-        && let Err(error) = child.kill()
-        && error.kind() != std::io::ErrorKind::InvalidInput
-    {
-        tracing::warn!(label, error = %error, "could not kill timed-out child process");
+fn join_waiter(label: &str, handle: thread::JoinHandle<()>) {
+    if handle.join().is_err() {
+        tracing::warn!(label, "child waiter thread panicked");
     }
-    if let Err(error) = child.wait() {
-        tracing::warn!(label, error = %error, "could not reap timed-out child process");
+}
+
+fn finish_killed_waiter(
+    label: &str,
+    rx: &mpsc::Receiver<std::io::Result<ExitStatus>>,
+    handle: thread::JoinHandle<()>,
+) {
+    match rx.recv_timeout(WAITER_REAP_GRACE) {
+        Ok(Ok(_status)) => join_waiter(label, handle),
+        Ok(Err(error)) => {
+            tracing::warn!(label, error = %error, "could not reap timed-out child process");
+            join_waiter(label, handle);
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            tracing::warn!(label, "timed-out child did not reap within grace window");
+            drop(handle);
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => join_waiter(label, handle),
     }
 }
 

@@ -6,7 +6,7 @@ use super::agent_probe::{
     scan_disconnect_candidates,
 };
 use super::registry_types::AgentDef;
-use super::{ConnectError, connect_one, connection_state, disconnect_one_to, guidance};
+use super::{ConnectError, connect_one, connection_state, disconnect_one_to};
 use crate::cli;
 use crate::install::config_home;
 use std::path::Path;
@@ -192,29 +192,15 @@ fn disconnect_interactive_with(
 ) -> Result<(), ConnectError> {
     let DisconnectScan {
         candidates,
-        manual_only,
         unchecked,
     } = scan_disconnect_candidates(home);
     write_check_failures(err, &unchecked)?;
 
-    for agent in &manual_only {
+    if candidates.is_empty() {
         cli::write_to(
             out,
-            format_args!(
-                "Note: {} is configured manually; remove the `slugaudit` entry from {} by hand.\n",
-                agent.display_name,
-                guidance::target(agent, home),
-            ),
+            format_args!("No active SlugAudit connections found.\n"),
         )?;
-    }
-
-    if candidates.is_empty() {
-        if manual_only.is_empty() {
-            cli::write_to(
-                out,
-                format_args!("No active SlugAudit connections found.\n"),
-            )?;
-        }
         write_unchecked_summary(out, unchecked.len())?;
         return Ok(());
     }

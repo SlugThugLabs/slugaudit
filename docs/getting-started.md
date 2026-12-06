@@ -47,11 +47,11 @@ Per agent:
 
 All supported agent ids:
 
-`agy`, `gemini`, `claude`, `hermes`, `copilot`, `codex`, `opencode`, `amp`, `bob`, `grok`, `goose`, `openhands`, `kimi`, `droid`, `crush`, `q`, `cursor`, `windsurf`, `pi`, `omp`, `warp`, `claude-desktop`, `zed`.
+`agy`, `gemini`, `claude`, `hermes`, `copilot`, `codex`, `opencode`, `amp`, `bob`, `grok`, `openhands`, `kimi`, `droid`, `q`, `cursor`, `windsurf`, `pi`, `omp`, `warp`, `claude-desktop`, `zed`.
 
 Aliases: `claude-code`, `antigravity`, `github-copilot`, `oh-my-pi`.
 
-`goose` and `crush` cannot be configured automatically. `connect goose` and `connect crush` refuse and print the lines to paste by hand. Likewise, if an existing `.jsonc` config file (such as `opencode.jsonc`) contains `//` or `/*` comments, `connect` and `disconnect` refuse to overwrite the file so your comments are never erased and print the `"slugaudit"` snippet to add or remove manually.
+If an existing `.jsonc` config file (such as `opencode.jsonc` or `zed/settings.json`) contains `//` or `/*` comments, `connect` and `disconnect` refuse to overwrite the file so your comments are never erased and print the `"slugaudit"` snippet to add or remove manually.
 
 Each client command that `connect` runs is stopped after 15 seconds.
 
@@ -102,7 +102,7 @@ What `on` does:
 
 - Creates the directory `<project>/.planning/slugaudit/`. This directory is the on switch.
 - Creates the database `<project>/.planning/slugaudit/project.db` and indexes every file.
-- Adds `.planning/slugaudit/` to the project's `.gitignore` (see below).
+- Writes `*` to `<project>/.planning/slugaudit/.gitignore` (see below).
 - Returns an `import` summary: `added`, `modified`, `deleted`, `unchanged`, `skipped`, `revision_id`.
 
 A project counts as enabled while the directory `.planning/slugaudit/` exists. Every other tool finds the project by looking for that directory in the given path and its parent directories. So you can pass any file or folder inside the project.
@@ -113,15 +113,15 @@ To turn a project off, call `project_control` with `"action": "off"`. This delet
 
 ## `.gitignore`
 
-On `on`, SlugAudit appends `.planning/slugaudit/` to the `.gitignore` in the project root, unless a rule that already ignores it is present. The response has a `gitignore` field:
+On `on`, SlugAudit writes `*` to `<project>/.planning/slugaudit/.gitignore` so Git ignores the scratch directory without modifying your root `<project>/.gitignore`. The response has a `gitignore` field:
 
 | `status` | Meaning |
 |---|---|
-| `added` | The rule was appended. The file is created if missing. |
-| `already_ignored` | An equivalent rule was there. The file is untouched. |
+| `added` | `*` was written to `.planning/slugaudit/.gitignore`. |
+| `already_ignored` | `*` was already active there. |
 | `not_written` | The file was left alone and `error` says why. The project is still enabled. |
 
-Existing content is kept byte for byte. The line ending style of the file is respected. `.gitignore` is not written if it is larger than 1 MiB. `off` never edits `.gitignore`.
+Your root `<project>/.gitignore` is never modified, and `off` deletes the entire `.planning/slugaudit/` directory.
 
 ## First call
 

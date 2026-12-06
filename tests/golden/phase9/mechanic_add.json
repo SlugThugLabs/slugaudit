@@ -4,70 +4,13 @@
   "response": {
     "action": "add",
     "id": "println_calls",
-    "source": "session",
     "mechanics": [
       {
         "id": "println_calls",
-        "source": "session",
-        "note": "println macro calls",
         "language": "rust",
-        "query": "(macro_invocation macro: (identifier) @m (#eq? @m \"println\"))"
-      },
-      {
-        "id": "unwrap_calls",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "expect_calls",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "panic_calls",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "todo_calls",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "assert_calls",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "diagnostics",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "comment_markers",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "credential_files",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
+        "weight": 1,
+        "query": "(macro_invocation macro: (identifier) @m (#eq? @m \"println\"))",
+        "note": "println macro calls"
       }
     ],
     "first_count": {
@@ -75,7 +18,7 @@
         "returned": 2,
         "total": 3,
         "complete": false,
-        "cursor": "v1.163da384-be63-42ae-9522-65a351ef6c21.0cc5922e-bf62-4d49-b18e-1802d646507c.2",
+        "cursor": "v1.13a65949-f3f8-4e43-8b98-57824b0e297d.de13e922-4735-4060-a318-281743d1bd9d.2",
         "completeness": "complete",
         "page_bytes": 65536,
         "bytes_used": 140,
@@ -85,93 +28,31 @@
       "mechanic_counts": [
         {
           "mechanic": "println_calls",
-          "source": "session",
-          "note": "println macro calls",
+          "weight": 1,
           "count": 3,
+          "score": 3,
           "files": 3,
           "covers": [
             "rust"
-          ]
+          ],
+          "note": "println macro calls"
+        }
+      ],
+      "ranked_files": [
+        {
+          "file": "mod0.rs",
+          "score": 1,
+          "hits": 1
         },
         {
-          "mechanic": "unwrap_calls",
-          "source": "builtin",
-          "note": null,
-          "count": 0,
-          "files": 0,
-          "covers": [
-            "rust"
-          ]
+          "file": "mod1.rs",
+          "score": 1,
+          "hits": 1
         },
         {
-          "mechanic": "expect_calls",
-          "source": "builtin",
-          "note": null,
-          "count": 3,
-          "files": 3,
-          "covers": [
-            "rust"
-          ]
-        },
-        {
-          "mechanic": "panic_calls",
-          "source": "builtin",
-          "note": null,
-          "count": 0,
-          "files": 0,
-          "covers": [
-            "rust"
-          ]
-        },
-        {
-          "mechanic": "todo_calls",
-          "source": "builtin",
-          "note": null,
-          "count": 0,
-          "files": 0,
-          "covers": [
-            "rust"
-          ]
-        },
-        {
-          "mechanic": "assert_calls",
-          "source": "builtin",
-          "note": null,
-          "count": 0,
-          "files": 0,
-          "covers": [
-            "rust"
-          ]
-        },
-        {
-          "mechanic": "diagnostics",
-          "source": "builtin",
-          "note": null,
-          "count": 0,
-          "files": 0,
-          "covers": [
-            "rust"
-          ]
-        },
-        {
-          "mechanic": "comment_markers",
-          "source": "builtin",
-          "note": null,
-          "count": 15,
-          "files": 3,
-          "covers": [
-            "rust"
-          ]
-        },
-        {
-          "mechanic": "credential_files",
-          "source": "builtin",
-          "note": null,
-          "count": 0,
-          "files": 0,
-          "covers": [
-            "rust"
-          ]
+          "file": "mod2.rs",
+          "score": 1,
+          "hits": 1
         }
       ],
       "notices": [],

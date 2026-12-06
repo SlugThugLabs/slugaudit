@@ -2,7 +2,7 @@
   "identifier": "slugthuglabs-slugaudit-mcp",
   "name": "SlugAudit MCP",
   "description": "Pre-parsed, searchable evidence about a codebase \u2014 symbols, imports, dependency edges, source spans \u2014 re-verified against disk before every call, so the AI queries a SQLite database instead of reading hundreds of flat files. Rust is compiled in and is the only tested language; other languages download grammars on first use and are flagged in notices.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "tools": [
     {
       "name": "query",
@@ -18,11 +18,11 @@
     },
     {
       "name": "leads",
-      "description": "Counts and paged file/line rows for mechanical observations \u2014 call-site shapes (unwrap/expect/panic/unreachable/todo/unimplemented/assert), diagnostics, TODO/FIXME/HACK/XXX comment markers, and credential-shaped paths. On the first call before `mechanic` `add`, returns a setup overview for registering custom mechanics. Unranked: no severity, no verdict."
+      "description": "Counts, weighted scores, hotspot file rankings, and paged file/line rows for session mechanics defined via `mechanic`. Ships zero preset leads or canned risk scores; when zero mechanics are registered, returns setup instructions."
     },
     {
       "name": "mechanic",
-      "description": "Register, remove, or list your own mechanics (Tree-sitter call or structure patterns) that `leads` then counts like a built-in."
+      "description": "Register, remove, or list your own weighted Tree-sitter mechanics (1-capture S-expression + optional weight 1..=1000) that `leads` counts and ranks."
     },
     {
       "name": "finding",

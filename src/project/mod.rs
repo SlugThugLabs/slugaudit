@@ -28,7 +28,8 @@ pub(crate) use global_config::{GlobalConfigGuardForTest, set_global_config_path_
 pub(crate) use limits::validate_startup_config_with;
 pub use limits::{ProjectLimitsError, effective_limits, validate_startup_config};
 pub use session_mechanics::{
-    CompiledMechanic, MAX_SESSION_MECHANICS, MechanicEntry, SessionMechanics,
+    CompiledMechanic, DEFAULT_MECHANIC_WEIGHT, MAX_MECHANIC_WEIGHT, MAX_SESSION_MECHANICS,
+    MechanicEntry, SessionMechanics,
 };
 pub use session_profile::{clear_session_profile, session_profile, set_session_profile};
 

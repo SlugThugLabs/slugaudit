@@ -1,9 +1,9 @@
-//! Project-root `.gitignore` helper for activation: appends `.planning/slugaudit/`
-//! atomically unless already ignored, reporting [`GitignoreOutcome::NotWritten`]
-//! instead of failing activation when `.gitignore` cannot be read or updated.
+//! Activation-directory `.gitignore` helper: writes `*\n` to
+//! `<root>/.planning/slugaudit/.gitignore` atomically unless `*` is already
+//! active, reporting [`GitignoreOutcome::NotWritten`] instead of failing
+//! activation when the file cannot be read or updated.
 
-use super::activation::ProjectRoot;
-use crate::ignore_rules::ACTIVATION_RELATIVE_DIR;
+use super::activation::{ProjectRoot, activation_dir};
 use crate::util::{
     CappedReadError, MAX_FOREIGN_TEXT_BYTES, read_file_capped_bytes, sync_directory,
     write_atomic_chunks_with,
@@ -11,13 +11,14 @@ use crate::util::{
 use std::path::{Path, PathBuf};
 
 pub(super) const GITIGNORE_FILE: &str = ".gitignore";
+pub(super) const IGNORE_ALL_RULE: &[u8] = b"*\n";
 
 /// Outcome of [`ensure_gitignore`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum GitignoreOutcome {
-    /// The rule was appended (creating `.gitignore` when absent).
+    /// `*` was written to `<root>/.planning/slugaudit/.gitignore`.
     Added(PathBuf),
-    /// A rule ignoring `.planning/slugaudit` was already active; file untouched.
+    /// A `*` rule was already active in `<root>/.planning/slugaudit/.gitignore`.
     AlreadyIgnored(PathBuf),
     /// `.gitignore` was left untouched; activation still succeeded.
     NotWritten {
@@ -28,10 +29,11 @@ pub enum GitignoreOutcome {
     },
 }
 
-/// Appends `.planning/slugaudit/` to `<root>/.gitignore` unless already ignored.
+/// Ensures `<root>/.planning/slugaudit/.gitignore` contains `*` so Git ignores
+/// SlugAudit's scratch directory without touching `<root>/.gitignore`.
 #[must_use]
 pub fn ensure_gitignore(root: &ProjectRoot) -> GitignoreOutcome {
-    let path = root.as_path().join(GITIGNORE_FILE);
+    let path = activation_dir(root).join(GITIGNORE_FILE);
     let existing = match read_existing_gitignore(&path) {
         Ok(contents) => contents,
         Err(error) => {
@@ -41,21 +43,10 @@ pub fn ensure_gitignore(root: &ProjectRoot) -> GitignoreOutcome {
             };
         }
     };
-    if ignores_activation_dir(&existing) {
+    if ignores_all(&existing) {
         return GitignoreOutcome::AlreadyIgnored(path);
     }
-    let newline = if existing.windows(2).any(|window| window == b"\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
-    let separator = if existing.is_empty() || existing.ends_with(b"\n") {
-        ""
-    } else {
-        newline
-    };
-    let addition = format!("{separator}{ACTIVATION_RELATIVE_DIR}/{newline}");
-    match write_gitignore_atomically(&path, &existing, addition.as_bytes(), sync_directory) {
+    match write_gitignore_atomically(&path, &existing, IGNORE_ALL_RULE, sync_directory) {
         Ok(()) => GitignoreOutcome::Added(path),
         Err(error) => GitignoreOutcome::NotWritten {
             path,
@@ -79,15 +70,20 @@ fn write_gitignore_atomically(
     addition: &[u8],
     sync_dir: impl FnOnce(&Path) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
+    let separator: &[u8] = if existing.is_empty() || existing.ends_with(b"\n") {
+        b""
+    } else {
+        b"\n"
+    };
     write_atomic_chunks_with(
         path,
-        &[existing, addition],
+        &[existing, separator, addition],
         std::fs::File::sync_all,
         sync_dir,
     )
 }
 
-fn ignores_activation_dir(contents: &[u8]) -> bool {
+fn ignores_all(contents: &[u8]) -> bool {
     let mut ignored = false;
     for line in String::from_utf8_lossy(contents).lines() {
         let rule = line.trim_end();
@@ -98,15 +94,11 @@ fn ignores_activation_dir(contents: &[u8]) -> bool {
             Some(rest) => (true, rest),
             None => (false, rule),
         };
-        let mut anchored = pattern;
-        if let Some(rest) = pattern.strip_prefix('/') {
-            anchored = rest;
-        }
-        let trimmed = anchored.trim_end_matches('/');
-        if matches!(
-            trimmed,
-            ACTIVATION_RELATIVE_DIR | ".planning" | ".planning/*" | ".planning/**"
-        ) {
+        let anchored = match pattern.strip_prefix('/') {
+            Some(rest) => rest,
+            None => pattern,
+        };
+        if matches!(anchored, "*" | "**") {
             ignored = !negated;
         }
     }

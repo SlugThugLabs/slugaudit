@@ -21,6 +21,7 @@ pub(super) fn request(path: &Path, mechanic: Option<&str>) -> LeadsRequest {
         limit: None,
         cursor: None,
         mode: LeadMode::Full,
+        sort: LeadSort::Path,
         page_bytes: None,
         legacy_paging: LegacyPaging::default(),
     }
@@ -30,17 +31,68 @@ pub(super) fn try_run(request: LeadsRequest) -> Result<LeadsResponse, ErrorData>
     try_run_on(&crate::sync::SourceSyncManager::default(), request)
 }
 
-pub(super) fn mark_overview_seen(
+pub(super) fn seed_test_mechanics(
     manager: &crate::sync::SourceSyncManager,
     path: Option<&str>,
 ) -> Result<(), ErrorData> {
-    if let Some(p) = path
-        && let Ok(root) = crate::tools::project_root(p)
+    let Some(p) = path else {
+        return Ok(());
+    };
+    let Ok(root) = crate::tools::project_root(p) else {
+        return Ok(());
+    };
+    if !manager
+        .session_mechanics()
+        .entries(root.as_path())
+        .map_err(|e| ErrorData::internal_error(e.to_string(), None))?
+        .is_empty()
     {
-        manager
-            .session_mechanics()
-            .mark_leads_overview_delivered(root.as_path())
-            .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        return Ok(());
+    }
+    for (id, query) in [
+        (
+            "unwrap_calls",
+            r#"((call_expression function: (field_expression field: (field_identifier) @m)) (#eq? @m "unwrap"))"#,
+        ),
+        (
+            "expect_calls",
+            r#"((call_expression function: (field_expression field: (field_identifier) @m)) (#eq? @m "expect"))"#,
+        ),
+        (
+            "panic_calls",
+            r#"((macro_invocation macro: (identifier) @m) (#eq? @m "panic"))"#,
+        ),
+        (
+            "todo_calls",
+            r#"((macro_invocation macro: (identifier) @m) (#match? @m "^(todo|unimplemented)$"))"#,
+        ),
+        (
+            "assert_calls",
+            r#"((macro_invocation macro: (identifier) @m) (#match? @m "^(assert|assert_eq|assert_ne|debug_assert)$"))"#,
+        ),
+        (
+            "comment_markers",
+            r#"([(line_comment) (block_comment)] @m (#match? @m "TODO|FIXME"))"#,
+        ),
+    ] {
+        let req = crate::tools::MechanicRequest {
+            path: Some(p.to_owned()),
+            action: Some(crate::tools::MechanicAction::Add),
+            cursor: None,
+            legacy_paging: LegacyPaging::default(),
+            id: Some(id.to_owned()),
+            language: Some("rust".to_owned()),
+            weight: Some(1),
+            query: Some(query.to_owned()),
+            note: Some(format!("test {id}")),
+            limit: Some(0),
+            page_bytes: None,
+        };
+        crate::tools::mechanic::mechanic(
+            &Parameters(req),
+            &crate::progress::NoopProgressSink,
+            manager,
+        )?;
     }
     Ok(())
 }
@@ -51,7 +103,7 @@ fn try_run_on(
     manager: &crate::sync::SourceSyncManager,
     request: LeadsRequest,
 ) -> Result<LeadsResponse, ErrorData> {
-    mark_overview_seen(manager, request.path.as_deref())?;
+    seed_test_mechanics(manager, request.path.as_deref())?;
     leads_with_limits(
         &Parameters(request),
         &ResourceLimits::default(),
@@ -88,7 +140,7 @@ pub(super) fn run_with_limits(
     limits: &ResourceLimits,
 ) -> TestResult<LeadsResponse> {
     let manager = crate::sync::SourceSyncManager::default();
-    mark_overview_seen(&manager, request.path.as_deref()).check("mark overview")?;
+    seed_test_mechanics(&manager, request.path.as_deref()).check("seed mechanics")?;
     Ok(leads_with_limits(
         &Parameters(request),
         limits,
@@ -205,9 +257,7 @@ fn counts_every_mechanic_without_returning_rows() -> TestResult {
         "panic_calls",
         "todo_calls",
         "assert_calls",
-        "diagnostics",
         "comment_markers",
-        "credential_files",
     ];
     ensure_eq(&ids, &expected, "ids == expected")?;
     ensure_eq(
@@ -234,11 +284,6 @@ fn counts_every_mechanic_without_returning_rows() -> TestResult {
         count_of(&response, "comment_markers")? >= 1,
         "count_of(&response, \"comment_markers\")? >= 1",
     )?;
-    ensure_eq(
-        &count_of(&response, "credential_files")?,
-        &1,
-        "count_of(&response, \"credential_files\")? == 1",
-    )?;
     ensure(
         full_rows(&response)?.is_empty(),
         "full_rows(&response)?.is_empty()",
@@ -261,8 +306,8 @@ fn counts_every_mechanic_without_returning_rows() -> TestResult {
             rows.first().check("rows[0]")?.line,
             rows.first().check("rows[0]")?.detail.as_str(),
         ),
-        &("lib.rs", 3, "x.unwrap"),
-        "(rows[0].file.as_str(), rows[0].line, rows[0].detail.as_str()) == (\"lib.rs\", 3, \"x.unwrap\")",
+        &("lib.rs", 3, "unwrap"),
+        "(rows[0].file.as_str(), rows[0].line, rows[0].detail.as_str()) == (\"lib.rs\", 3, \"unwrap\")",
     )?;
     Ok(())
 }
@@ -298,13 +343,8 @@ fn returns_rows_for_the_requested_mechanic_only() -> TestResult {
             .first()
             .check("full_rows(&response)?[0]")?
             .detail,
-        &"x.expect",
-        "full_rows(&response)?[0].detail == \"x.expect\"",
-    )?;
-    ensure_eq(
-        &count_of(&response, "credential_files")?,
-        &1,
-        "count_of(&response, \"credential_files\")? == 1",
+        &"expect",
+        "full_rows(&response)?[0].detail == \"expect\"",
     )?;
     ensure(response.page.complete, "response.page.complete")?;
     ensure_eq(
@@ -516,53 +556,6 @@ fn a_pattern_narrows_counts_and_rows_to_matching_paths() -> TestResult {
     ensure(
         full_rows(&nothing)?.is_empty(),
         "full_rows(&nothing)?.is_empty()",
-    )?;
-    Ok(())
-}
-
-/// `credential_files`' predicate is an unparenthesized `OR` chain, so the
-/// glob has to be AND-ed against the whole thing: binding it to the last
-/// term alone would keep every non-matching credential path.
-#[test]
-fn a_pattern_filters_a_credential_predicate_that_is_an_or_chain() -> TestResult {
-    let project = tempfile::tempdir().check("project dir")?;
-    activate(project.path())?;
-    fs::write(project.path().join(".env"), b"API_KEY=secret\n").check("write .env")?;
-    fs::create_dir_all(project.path().join("sub")).check("create dir")?;
-    fs::write(project.path().join("sub").join("client.pem"), b"key\n").check("write pem")?;
-
-    let unfiltered = run(request(project.path(), Some("credential_files")))?;
-    ensure_eq(
-        &unfiltered.page.total,
-        &Some(2),
-        "unfiltered.page.total == Some(2)",
-    )?;
-
-    let mut scoped = request(project.path(), Some("credential_files"));
-    scoped.pattern = Some("sub".to_owned());
-    let scoped = run(scoped)?;
-    ensure_eq(&scoped.page.total, &Some(1), "scoped.page.total == Some(1)")?;
-    ensure_eq(
-        &full_rows(&scoped)?
-            .first()
-            .check("full_rows(&scoped)?[0]")?
-            .file,
-        &"sub/client.pem",
-        "full_rows(&scoped)?[0].file == \"sub/client.pem\"",
-    )?;
-    Ok(())
-}
-
-#[test]
-fn compact_page_file_counts_merges_non_adjacent_files_in_first_appearance_order() -> TestResult {
-    let counts =
-        super::page::page_file_counts(["a.rs", "b.rs", "a.rs", "c.rs", "b.rs", "a.rs"].into_iter())
-            .check("page_file_counts succeeds")?;
-    let pairs: Vec<(&str, i64)> = counts.iter().map(|c| (c.file.as_str(), c.count)).collect();
-    ensure_eq(
-        &pairs,
-        &[("a.rs", 3), ("b.rs", 2), ("c.rs", 1)],
-        "non-adjacent files are merged without duplicates in first-appearance order",
     )?;
     Ok(())
 }

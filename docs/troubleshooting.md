@@ -103,7 +103,6 @@ The code is written to keep your source text, SQL and finding text out of the lo
 | Problem | Cause | What to do |
 |---|---|---|
 | `connect` says the agent is unknown | The id is not in the list | Run `slugaudit connect` with no name to see detected agents, or see [getting started](getting-started.md) for the ids. |
-| `connect goose` or `connect crush` refuses | Those clients need a manual config edit | Paste the lines it prints. |
 | `connect` or `disconnect` refuses on a `.jsonc` file | The file contains `//` or `/*` comments, which automatic JSON serialization would erase | Add or remove the `"slugaudit"` entry manually as printed in the message. |
 | `connect` times out | The agent's own CLI did not finish in 15 s (for example it waited at a login prompt) | Run the agent's CLI once by hand, then retry. |
 | `update` stops with an unsupported platform error | The only published release is Linux x86_64 | Build from source: `TSLP_LINK_MODE=static TSLP_LANGUAGES=rust cargo install --locked --git https://github.com/SlugThugLabs/slugaudit.git --bin slugaudit`. |

@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use slugaudit_mcp_rust::progress::NoopProgressSink;
 use slugaudit_mcp_rust::sync::SourceSyncManager;
 use slugaudit_mcp_rust::tools::{
-    LeadsRequest, ProjectControlRequest, ProjectControlStatus, QueryRequest, ReportRequest,
-    StructureRequest, leads, project_control, query, report, structure,
+    LeadsRequest, MechanicRequest, ProjectControlRequest, ProjectControlStatus, QueryRequest,
+    ReportRequest, StructureRequest, leads, mechanic, project_control, query, report, structure,
 };
 use slugaudit_test_check::{Check, TestResult, ensure, ensure_eq};
 
@@ -174,6 +174,65 @@ fn str_col<'a>(row: &'a Value, col: &str) -> TestResult<&'a str> {
         .check(&format!("column `{col}` is string in {row}"))
 }
 
+fn verify_cookbook_leads(manager: &SourceSyncManager, path: &str) -> TestResult {
+    let leads_overview_req: LeadsRequest =
+        serde_json::from_value(json!({ "path": path })).check("build first LeadsRequest")?;
+    let leads_overview_resp = leads(&Parameters(leads_overview_req), &NoopProgressSink, manager)
+        .map_err(|e| e.message.into_owned())
+        .check("run first leads overview")?
+        .0;
+    ensure(
+        leads_overview_resp.overview.is_some() && leads_overview_resp.mechanic_counts.is_empty(),
+        "first leads call before mechanic add returns overview and empty mechanic_counts",
+    )?;
+
+    for (id, q) in [
+        (
+            "unwrap_calls",
+            r#"((call_expression function: (field_expression field: (field_identifier) @m)) (#eq? @m "unwrap"))"#,
+        ),
+        (
+            "expect_calls",
+            r#"((call_expression function: (field_expression field: (field_identifier) @m)) (#eq? @m "expect"))"#,
+        ),
+    ] {
+        let req: MechanicRequest = serde_json::from_value(json!({
+            "path": path,
+            "action": "add",
+            "id": id,
+            "language": "rust",
+            "query": q,
+            "note": format!("test {id}"),
+            "limit": 0
+        }))
+        .check("build MechanicRequest")?;
+        mechanic(&Parameters(req), &NoopProgressSink, manager)
+            .map_err(|e| e.message.into_owned())
+            .check("register cookbook mechanic")?;
+    }
+
+    let leads_req: LeadsRequest =
+        serde_json::from_value(json!({ "path": path })).check("build LeadsRequest")?;
+    let leads_resp = leads(&Parameters(leads_req), &NoopProgressSink, manager)
+        .map_err(|e| e.message.into_owned())
+        .check("run leads")?
+        .0;
+    ensure(
+        leads_resp.overview.is_none(),
+        "leads after mechanic add omits overview",
+    )?;
+    for expected_mechanic in ["unwrap_calls", "expect_calls"] {
+        ensure(
+            leads_resp
+                .mechanic_counts
+                .iter()
+                .any(|m| m.mechanic == expected_mechanic && m.count >= 1),
+            format!("leads counts >= 1 row for `{expected_mechanic}`"),
+        )?;
+    }
+    Ok(())
+}
+
 fn verify_enable_report_leads_and_structure(manager: &SourceSyncManager, path: &str) -> TestResult {
     let on_req: ProjectControlRequest =
         serde_json::from_value(json!({ "path": path, "action": "on" }))
@@ -219,36 +278,7 @@ fn verify_enable_report_leads_and_structure(manager: &SourceSyncManager, path: &
         ),
     )?;
 
-    let leads_overview_req: LeadsRequest =
-        serde_json::from_value(json!({ "path": path })).check("build first LeadsRequest")?;
-    let leads_overview_resp = leads(&Parameters(leads_overview_req), &NoopProgressSink, manager)
-        .map_err(|e| e.message.into_owned())
-        .check("run first leads overview")?
-        .0;
-    ensure(
-        leads_overview_resp.overview.is_some() && leads_overview_resp.mechanic_counts.is_empty(),
-        "first leads call before mechanic add returns overview and empty mechanic_counts",
-    )?;
-
-    let leads_req: LeadsRequest =
-        serde_json::from_value(json!({ "path": path })).check("build LeadsRequest")?;
-    let leads_resp = leads(&Parameters(leads_req), &NoopProgressSink, manager)
-        .map_err(|e| e.message.into_owned())
-        .check("run leads")?
-        .0;
-    ensure(
-        leads_resp.overview.is_none(),
-        "second leads call omits overview",
-    )?;
-    for expected_mechanic in ["unwrap_calls", "expect_calls", "diagnostics"] {
-        ensure(
-            leads_resp
-                .mechanic_counts
-                .iter()
-                .any(|m| m.mechanic == expected_mechanic && m.count >= 1),
-            format!("leads counts >= 1 row for `{expected_mechanic}`"),
-        )?;
-    }
+    verify_cookbook_leads(manager, path)?;
 
     let struct_req: StructureRequest = serde_json::from_value(json!({
         "path": path,

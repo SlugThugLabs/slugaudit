@@ -2,8 +2,8 @@
 //! refusal, and `QueryCursor` match-limit / time-budget partial reporting.
 
 use super::tests::{
-    EVAL_QUERY, action, add, call, leads_request, path_of, python_project, refusal, report_of,
-    run_leads, sources,
+    EVAL_QUERY, action, add, call, leads_request, path_of, python_project, refusal, registered_ids,
+    report_of, run_leads,
 };
 use super::*;
 use crate::progress::NoopProgressSink;
@@ -81,37 +81,6 @@ fn a_registered_scan_past_its_budget_is_a_partial_result_naming_how_far_it_got()
 }
 
 #[test]
-fn a_leads_call_naming_a_builtin_scans_no_registered_entry() -> TestResult {
-    let project = python_project()?;
-    let path = path_of(&project)?;
-    let manager = sync::SourceSyncManager::default();
-    call(&manager, add(&path, "py_eval", "python", EVAL_QUERY)).check("add")?;
-    let (limits, catalog) = spent_budget(&manager, &path)?;
-    let request = leads_request(&path, Some("comment_markers"), LeadMode::Full);
-
-    let response = crate::tools::leads::leads_with_catalog(
-        &request,
-        &limits,
-        &catalog,
-        &NoopProgressSink,
-        &manager,
-    )
-    .check("a built-in page never runs a registered scan, so the spent budget is not hit")?;
-
-    ensure(
-        response
-            .mechanic_counts
-            .iter()
-            .all(|count| count.source == MechanicSource::Builtin),
-        format!(
-            "an unscanned entry is not listed with a made-up count: {:?}",
-            sources(&response)
-        ),
-    )?;
-    Ok(())
-}
-
-#[test]
 fn a_leads_call_naming_one_registered_entry_counts_only_that_one() -> TestResult {
     let project = python_project()?;
     let path = path_of(&project)?;
@@ -125,13 +94,10 @@ fn a_leads_call_naming_one_registered_entry_counts_only_that_one() -> TestResult
         leads_request(&path, Some("py_exec"), LeadMode::Full),
     )?;
 
-    let registered: Vec<(String, MechanicSource)> = sources(&response)
-        .into_iter()
-        .filter(|(_, source)| *source != MechanicSource::Builtin)
-        .collect();
+    let registered = registered_ids(&response);
     ensure_eq(
         &registered,
-        &[("py_exec".to_owned(), MechanicSource::Session)],
+        &[("py_exec".to_owned(), 1)],
         "only the requested session mechanic is counted",
     )?;
     Ok(())
@@ -324,10 +290,7 @@ fn custom_mechanics_are_isolated_per_project_across_add_list_remove_leads_and_re
     let list_b =
         call(&manager, action(&path_b, MechanicAction::List, None)).check("list on project B")?;
     ensure(
-        list_b
-            .mechanics
-            .iter()
-            .all(|entry| entry.source == MechanicSource::Builtin),
+        list_b.mechanics.is_empty(),
         "project A's custom mechanic must never appear in project B's mechanic list",
     )?;
 
@@ -338,10 +301,7 @@ fn custom_mechanics_are_isolated_per_project_across_add_list_remove_leads_and_re
     )?;
     let leads_b = run_leads(&manager, leads_request(&path_b, None, LeadMode::Full))?;
     ensure(
-        leads_b
-            .mechanic_counts
-            .iter()
-            .all(|count| count.source == MechanicSource::Builtin),
+        leads_b.overview.is_some() && leads_b.mechanic_counts.is_empty(),
         "project A's custom mechanic must never appear in project B's leads",
     )?;
 

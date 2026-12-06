@@ -42,6 +42,7 @@ pub(super) fn add(path: &str, id: &str, language: &str, query: &str) -> Mechanic
         action: Some(MechanicAction::Add),
         id: Some(id.to_owned()),
         language: Some(language.to_owned()),
+        weight: None,
         query: Some(query.to_owned()),
         note: Some("dynamic code execution".to_owned()),
         limit: None,
@@ -57,6 +58,7 @@ pub(super) fn action(path: &str, action: MechanicAction, id: Option<&str>) -> Me
         action: Some(action),
         id: id.map(str::to_owned),
         language: None,
+        weight: None,
         query: None,
         note: None,
         limit: None,
@@ -79,6 +81,7 @@ pub(super) fn leads_request(path: &str, mechanic: Option<&str>, mode: LeadMode) 
         limit: None,
         cursor: None,
         mode,
+        sort: crate::tools::LeadSort::Path,
         page_bytes: None,
         legacy_paging: crate::tools::LegacyPaging::default(),
     }
@@ -109,11 +112,11 @@ pub(super) fn report_of(
     )
 }
 
-pub(super) fn sources(response: &LeadsResponse) -> Vec<(String, MechanicSource)> {
+pub(super) fn registered_ids(response: &LeadsResponse) -> Vec<(String, u32)> {
     response
         .mechanic_counts
         .iter()
-        .map(|count| (count.mechanic.clone(), count.source))
+        .map(|count| (count.mechanic.clone(), count.weight))
         .collect()
 }
 
@@ -147,9 +150,9 @@ fn adding_a_session_mechanic_returns_its_first_count_and_remove_drops_it() -> Te
     let added = call(&manager, add(&path, "py_eval", "python", EVAL_QUERY)).check("add")?;
 
     ensure_eq(
-        &added.source,
-        &Some(MechanicSource::Session),
-        "added.source == Some(MechanicSource::Session)",
+        &added.id.as_deref(),
+        &Some("py_eval"),
+        "added.id == Some(\"py_eval\")",
     )?;
     let first = added.first_count.check("add carries the first count")?;
     let entry = first
@@ -163,9 +166,9 @@ fn adding_a_session_mechanic_returns_its_first_count_and_remove_drops_it() -> Te
     )?;
     ensure_eq(&entry.covers, &["python"], "entry.covers == [\"python\"]")?;
     ensure_eq(
-        &entry.note.as_deref(),
-        &Some("dynamic code execution"),
-        "entry.note.as_deref() == Some(\"dynamic code execution\")",
+        &entry.note.as_str(),
+        &"dynamic code execution",
+        "entry.note.as_str() == \"dynamic code execution\"",
     )?;
     ensure_eq(
         &(first.page.total, first.files_total, first.files_covered),
@@ -203,9 +206,9 @@ fn adding_a_session_mechanic_returns_its_first_count_and_remove_drops_it() -> Te
     .check("remove")?;
 
     ensure_eq(
-        &removed.source,
-        &Some(MechanicSource::Session),
-        "removed.source == Some(MechanicSource::Session)",
+        &removed.id.as_deref(),
+        &Some("py_eval"),
+        "removed.id == Some(\"py_eval\")",
     )?;
     let after = run_leads(&manager, leads_request(&path, None, LeadMode::Full))?;
     ensure(
@@ -286,12 +289,22 @@ fn a_registered_mechanic_pages_by_limit_and_offset_with_cumulative_files() -> Te
 }
 
 #[test]
-fn a_compact_whole_surface_page_lists_registered_rows_before_builtin_rows() -> TestResult {
+fn a_compact_whole_surface_page_paginates_across_multiple_registered_mechanics() -> TestResult {
     let project = python_project()?;
     fs::write(project.path().join("todo.py"), "# TODO: one\n").check("write marker file")?;
     let path = path_of(&project)?;
     let manager = sync::SourceSyncManager::default();
-    call(&manager, add(&path, "py_eval", "python", EVAL_QUERY)).check("add")?;
+    call(&manager, add(&path, "py_eval", "python", EVAL_QUERY)).check("add py_eval")?;
+    call(
+        &manager,
+        add(
+            &path,
+            "py_comments",
+            "python",
+            r#"((comment) @c (#match? @c "TODO"))"#,
+        ),
+    )
+    .check("add py_comments")?;
     let mut request = leads_request(&path, None, LeadMode::Compact);
     request.limit = Some(4);
 
@@ -320,8 +333,8 @@ fn a_compact_whole_surface_page_lists_registered_rows_before_builtin_rows() -> T
         .collect();
     ensure_eq(
         &tail,
-        &[("comment_markers", "todo.py")],
-        "tail == [(\"comment_markers\", \"todo.py\")]",
+        &[("py_comments", "todo.py")],
+        "tail == [(\"py_comments\", \"todo.py\")]",
     )?;
     ensure_eq(
         &(second.page.complete, second.files_covered),
@@ -410,13 +423,13 @@ fn the_mechanics_note_is_on_the_first_report_of_a_server_only() -> TestResult {
         .note
         .check("the first report carries the note")?;
     ensure(
-        note.contains("counting primitives, not a checklist"),
-        "note.contains(\"counting primitives, not a checklist\")",
+        note.contains("SlugAudit ships zero preset leads"),
+        "note.contains(\"SlugAudit ships zero preset leads\")",
     )?;
     ensure(note.contains("limit: 0"), "note.contains(\"limit: 0\")")?;
     ensure(
-        note.contains("Entries last until this server exits"),
-        "note.contains(\"Entries last until this server exits\")",
+        note.contains("slugaudit://queries/README.md"),
+        "note.contains(\"slugaudit://queries/README.md\")",
     )?;
     ensure_eq(
         &second.mechanics.note,
@@ -432,7 +445,7 @@ fn the_mechanics_note_is_on_the_first_report_of_a_server_only() -> TestResult {
 }
 
 #[test]
-fn leads_and_report_list_session_then_builtin() -> TestResult {
+fn leads_and_report_list_session_mechanics_in_registration_order() -> TestResult {
     let project = python_project()?;
     let path = path_of(&project)?;
     let manager = sync::SourceSyncManager::default();
@@ -451,41 +464,19 @@ fn leads_and_report_list_session_then_builtin() -> TestResult {
     let leads = run_leads(&manager, leads_request(&path, None, LeadMode::Full))?;
     let report = report_of(&manager, &path)?;
 
-    let listed = sources(&leads);
+    let listed = registered_ids(&leads);
     ensure_eq(
-        listed.first().check("listed[0]")?,
-        &("py_exec".to_owned(), MechanicSource::Session),
-        "listed[0] == (\"py_exec\".to_owned(), MechanicSource::Session)",
+        &listed,
+        &[("py_exec".to_owned(), 1), ("py_eval".to_owned(), 1)],
+        "leads lists session mechanics in registration order with weights",
     )?;
-    ensure_eq(
-        listed.get(1).check("listed[1]")?,
-        &("py_eval".to_owned(), MechanicSource::Session),
-        "listed[1] == (\"py_eval\".to_owned(), MechanicSource::Session)",
-    )?;
-    ensure(
-        listed
-            .get(2..)
-            .check("listed[2..]")?
-            .iter()
-            .all(|(_, source)| *source == MechanicSource::Builtin),
-        "listed[2..] .iter() .all(|(_, source)| *source == MechanicSource::Builtin)",
-    )?;
-    ensure_eq(
-        &listed.len(),
-        &(2 + crate::tools::leads::mechanics::MECHANICS.len()),
-        "listed.len() == 2 + crate::tools::leads::mechanics::MECHANICS.len()",
-    )?;
-    let reported: Vec<(&str, MechanicSource)> = report
+    let reported: Vec<(String, u32)> = report
         .mechanics
         .entries
         .iter()
-        .map(|entry| (entry.id.as_str(), entry.source))
+        .map(|entry| (entry.id.clone(), entry.weight))
         .collect();
-    let expected: Vec<(&str, MechanicSource)> = listed
-        .iter()
-        .map(|(id, source)| (id.as_str(), *source))
-        .collect();
-    ensure_eq(&reported, &expected, "reported == expected")?;
+    ensure_eq(&reported, &listed, "reported == listed")?;
     Ok(())
 }
 
@@ -525,6 +516,7 @@ fn mechanic_rejects_an_oversized_cursor_with_invalid_params() -> TestResult {
             legacy_paging: LegacyPaging::default(),
             id: None,
             language: None,
+            weight: None,
             query: None,
             note: None,
             limit: None,

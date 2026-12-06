@@ -351,7 +351,7 @@ fn connect_emits_the_transport_grammar_each_client_requires() -> TestResult {
         ),
         (
             "bob",
-            "mcp\nadd\n--transport\nstdio\n--scope\nglobal\nslugaudit\n/bin/slugaudit\n",
+            "mcp\nadd\n--transport\nstdio\n--scope\nglobal\nslugaudit\n--\n/bin/slugaudit\n",
         ),
     ];
     for (id, expected) in cases {
@@ -464,40 +464,50 @@ fn verify_client_uses_verify_cli_and_skips_detection_only_clis() -> TestResult {
     let cursor = find_agent("cursor").check("cursor")?;
     let claude = find_agent("claude").check("claude")?;
     let zed = find_agent("zed").check("zed")?;
+    let bob = find_agent("bob").check("bob")?;
 
     ensure_eq(
-        &verify_client(&warp),
+        &verify_client(&warp, super::exec::ConnectRoute::ConfigFile),
         &None,
         "warp's detection-only oz must not be suggested for mcp list",
     )?;
     ensure_eq(
-        &verify_client(&cursor),
+        &verify_client(&cursor, super::exec::ConnectRoute::ConfigFile),
         &Some("agent"),
         "cursor must suggest its verify_cli",
     )?;
     ensure_eq(
-        &verify_client(&claude),
+        &verify_client(&claude, super::exec::ConnectRoute::Cli),
         &Some("claude"),
-        "CliDirect agents suggest their cli",
+        "CliDirect agents suggest their cli when CLI ran",
     )?;
-    ensure_eq(&verify_client(&zed), &None, "zed has no CLI")?;
+    ensure_eq(
+        &verify_client(&bob, super::exec::ConnectRoute::ConfigFile),
+        &None,
+        "config-file fallback must not suggest cli mcp list",
+    )?;
+    ensure_eq(
+        &verify_client(&zed, super::exec::ConnectRoute::ConfigFile),
+        &None,
+        "zed has no CLI",
+    )?;
     Ok(())
 }
 
 #[test]
-fn disconnect_one_to_propagates_probe_error_for_manual_agent() -> TestResult {
+fn disconnect_one_to_propagates_probe_error_for_unreadable_config() -> TestResult {
     let temp = tempfile::tempdir().check("tempdir")?;
     let home = temp.path();
-    let goose = find_agent("goose").check("goose is registered")?;
-    let cfg = goose.config.resolve(home).check("goose config path")?;
-    std::fs::create_dir_all(&cfg).check("plant directory at goose config path")?;
+    let hermes = find_agent("hermes").check("hermes is registered")?;
+    let cfg = hermes.config.resolve(home).check("hermes config path")?;
+    std::fs::create_dir_all(&cfg).check("plant directory at hermes config path")?;
 
     let mut out = Vec::new();
-    let err = disconnect_one_to(goose, Some(home), &mut out)
-        .check_err("unreadable manual config must propagate ProbeFailure")?;
+    let err = disconnect_one_to(hermes, Some(home), &mut out)
+        .check_err("unreadable config must propagate ProbeFailure")?;
     ensure(
-        matches!(&err, ConnectError::Probe(failure) if failure.agent == "goose"),
-        format!("expected ConnectError::Probe for goose, got {err:?}"),
+        matches!(&err, ConnectError::Probe(failure) if failure.agent == "hermes"),
+        format!("expected ConnectError::Probe for hermes, got {err:?}"),
     )?;
     let printed = String::from_utf8(out).check("utf-8 output")?;
     ensure(

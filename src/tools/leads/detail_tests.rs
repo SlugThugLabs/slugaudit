@@ -1,7 +1,7 @@
 //! `leads`: mechanic denominators, detail clipping, credential files, compact rows and input caps.
 use super::tests::{
-    activate, compact_request, compact_rows, continuation, count_of, entry, full_rows,
-    marker_fixture, request, run, run_on, rust_fixture, try_run,
+    activate, compact_request, compact_rows, continuation, entry, full_rows, marker_fixture,
+    request, run, run_on, rust_fixture, try_run,
 };
 use super::*;
 use crate::tools::MAX_PATH_BYTES;
@@ -22,11 +22,6 @@ fn mechanic_counts_carry_the_file_denominator_and_what_each_mechanic_covers() ->
         &entry(&response, "expect_calls")?.covers,
         &["rust"],
         "entry(&response, \"expect_calls\")?.covers == [\"rust\"]",
-    )?;
-    ensure_eq(
-        &entry(&response, "credential_files")?.covers,
-        &["rust"],
-        "entry(&response, \"credential_files\")?.covers == [\"rust\"]",
     )?;
     Ok(())
 }
@@ -57,36 +52,6 @@ fn clip_detail_flags_only_past_the_char_limit() -> TestResult {
         "over_limit.detail.len() == MAX_DETAIL_CHARS * 2",
     )?;
     ensure(over_limit.detail_clipped, "over_limit.detail_clipped")?;
-    Ok(())
-}
-
-/// `credential_files` reads `files` directly, so a credential-shaped file the
-/// index deliberately skipped is still something the agent must be told
-/// about: no content was retained, but the path is exactly the signal this
-/// mechanic exists to surface.
-#[test]
-fn credential_files_reports_a_skipped_credential_shaped_file() -> TestResult {
-    let project = tempfile::tempdir().check("project dir")?;
-    activate(project.path())?;
-    let _config = crate::tools::test_support::use_global_config(r#"{"max_file_bytes": 500}"#)?;
-    fs::write(project.path().join("lib.rs"), b"pub fn a() {}\n").check("write source")?;
-    fs::write(project.path().join("big.pem"), vec![b'k'; 5_000]).check("write big.pem")?;
-
-    let counts = run(request(project.path(), None))?;
-    let skipped = count_of(&counts, "credential_files")?;
-    ensure_eq(&skipped, &1, "skipped == 1")?;
-
-    let rows = run(request(project.path(), Some("credential_files")))?;
-    ensure_eq(&full_rows(&rows)?.len(), &1, "full_rows(&rows)?.len() == 1")?;
-    ensure_eq(
-        &full_rows(&rows)?
-            .first()
-            .check("full_rows(&rows)?[0]")?
-            .file,
-        &"big.pem",
-        "full_rows(&rows)?[0].file == \"big.pem\"",
-    )?;
-    ensure_eq(&rows.files_total, &1, "rows.files_total == 1")?;
     Ok(())
 }
 
@@ -133,14 +98,11 @@ fn compact_rows_are_mechanic_file_line_triples_without_detail() -> TestResult {
     )?;
     let serialized = serde_json::to_value(rows).check("rows serialize")?;
     let row = serialized.get(0).check("serialized[0]")?;
-    // Rows come in declaration order: the first mechanic with a row leads.
+    // Rows come in registration order: the first seeded mechanic with a row leads.
     ensure_eq(
         &row["mechanic"],
-        &super::mechanics::MECHANICS
-            .first()
-            .check("MECHANICS[0]")?
-            .id,
-        "row[\"mechanic\"] == super::mechanics::MECHANICS[0].id",
+        &"unwrap_calls",
+        "row[\"mechanic\"] == \"unwrap_calls\"",
     )?;
     ensure_eq(&row["file"], &"lib.rs", "row[\"file\"] == \"lib.rs\"")?;
     ensure(
@@ -160,8 +122,8 @@ fn compact_rows_are_mechanic_file_line_triples_without_detail() -> TestResult {
             .check("text[0][\"detail\"]")?
             .get("detail")
             .check("text[0][\"detail\"]")?,
-        &"x.expect",
-        "text[0][\"detail\"] == \"x.expect\"",
+        &"expect",
+        "text[0][\"detail\"] == \"expect\"",
     )?;
     ensure(
         text.get(0).check("text[0]")?.get("mechanic").is_none(),

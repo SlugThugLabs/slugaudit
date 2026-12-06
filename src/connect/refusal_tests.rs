@@ -2,7 +2,7 @@
 //! remedy each refusal prints.
 
 use super::*;
-use slugaudit_test_check::{Check, CheckErr, TestResult, ensure, ensure_eq};
+use slugaudit_test_check::{Check, TestResult, ensure, ensure_eq};
 
 #[test]
 fn json_agent_refuses_to_overwrite_invalid_or_commented_json() -> TestResult {
@@ -23,92 +23,6 @@ fn json_agent_refuses_to_overwrite_invalid_or_commented_json() -> TestResult {
     )?;
     let after = fs::read_to_string(&cfg_path).check("read after")?;
     ensure_eq(&after, &original, "original file must remain untouched")?;
-    Ok(())
-}
-
-#[test]
-fn connect_refuses_entries_it_cannot_write_safely() -> TestResult {
-    let cases: &[(&str, Option<&str>)] = &[
-        ("goose", Some(".config/goose/config.yaml")),
-        ("crush", Some(".config/crush/crushrc")),
-    ];
-    for (id, file) in cases {
-        let temp = tempfile::tempdir().check("tempdir")?;
-        let home = temp.path();
-        let agent = find_agent(id).check("agent")?;
-        let err = connect_agent(&agent, Path::new("/bin/slugaudit"), Some(home))
-            .check_err("connect must refuse")?;
-        match err {
-            ConnectError::UnsupportedAgent {
-                agent: name,
-                reason,
-            } => {
-                ensure_eq(
-                    &name,
-                    &agent.display_name,
-                    "refusal names display_name of manual agent",
-                )?;
-                ensure(
-                    reason.contains("no automated write is possible"),
-                    format!("{id} must say the write cannot proceed: {reason}"),
-                )?;
-                ensure(
-                    reason.contains(&agent.remedy.replace("{binary}", "/bin/slugaudit")),
-                    format!("{id} must print its remedy: {reason}"),
-                )?;
-            }
-            other => {
-                return Err(format!(
-                    "{id} must refuse automated registration, got {other:?}"
-                ))
-                .check("unexpected outcome");
-            }
-        }
-        if let Some(file) = file {
-            ensure(
-                !home.join(file).exists(),
-                format!("{id} must not write {file}"),
-            )?;
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn goose_refusal_prints_the_paste_ready_yaml_block() -> TestResult {
-    let temp = tempfile::tempdir().check("tempdir")?;
-    let home = temp.path();
-    let goose = find_agent("goose").check("goose")?;
-
-    ensure(
-        ConfigShape::GooseExtensions.write_section().is_none(),
-        "the YAML shape must not be machine-written",
-    )?;
-    ensure_eq(
-        &ConfigShape::GooseExtensions.sections(),
-        &["extensions"],
-        "detection still reads the extensions key",
-    )?;
-
-    let err = connect_agent(&goose, Path::new("/bin/slugaudit"), Some(home))
-        .check_err("connect must refuse")?;
-    let ConnectError::UnsupportedAgent { reason, .. } = err else {
-        return Err("expected an UnsupportedAgent refusal".to_owned()).check("unexpected outcome");
-    };
-    ensure(
-        reason.contains(".config/goose/config.yaml"),
-        format!("the refusal must name the target file: {reason}"),
-    )?;
-    ensure(
-        reason.contains(
-            "extensions:\n  slugaudit:\n    type: stdio\n    cmd: /bin/slugaudit\n    args: []",
-        ),
-        format!("the refusal must carry the paste-ready block: {reason}"),
-    )?;
-    ensure(
-        !home.join(".config/goose/config.yaml").exists(),
-        "goose's write path must be unreachable",
-    )?;
     Ok(())
 }
 

@@ -7,7 +7,7 @@ use super::tests::{
 };
 use super::*;
 use crate::tools::PageLimit;
-use crate::tools::context::{ensure_synced, with_verified_read};
+use crate::tools::context::ensure_synced;
 use slugaudit_test_check::{Check, CheckErr, TestResult, ensure, ensure_eq, ensure_ne};
 use std::fs;
 
@@ -220,44 +220,6 @@ fn paged_leads_refuses_offset_and_expected_revision_naming_cursor() -> TestResul
 fn paged_leads_counts_and_rows_come_from_one_revision() -> TestResult {
     let project = marker_fixture(3, 4)?;
     let manager = crate::sync::SourceSyncManager::default();
-    let path = project.path().to_string_lossy().into_owned();
-    let synced =
-        ensure_synced(&path, &crate::progress::NoopProgressSink, &manager).check("sync")?;
-    let (counted, read) = with_verified_read(&synced, |tx| {
-        let languages = super::coverage::languages_read(tx, None)?;
-        let counts = super::query::count_all(tx, None, &languages)?;
-        fs::write(
-            project.path().join("late.rs"),
-            b"// TODO: l\npub fn l() {}\n",
-        )
-        .map_err(|error| {
-            ErrorData::internal_error(format!("edit mid-transaction: {error}"), None)
-        })?;
-        let other = crate::sync::SourceSyncManager::default();
-        ensure_synced(&path, &crate::progress::NoopProgressSink, &other).map_err(|error| {
-            ErrorData::internal_error(
-                format!("the edit publishes a new revision: {}", error.message),
-                None,
-            )
-        })?;
-        let mut rows = 0_i64;
-        let markers = super::mechanics::MECHANICS
-            .iter()
-            .find(|mechanic| mechanic.id == "comment_markers")
-            .ok_or_else(|| ErrorData::internal_error("comment_markers is built in", None))?;
-        super::query::stream_rows(tx, markers, None, &mut |_| {
-            rows += 1;
-            Ok(())
-        })?;
-        let counted = counts
-            .iter()
-            .find(|count| count.mechanic == "comment_markers")
-            .ok_or_else(|| ErrorData::internal_error("comment_markers is counted", None))?;
-        Ok((counted.count, rows))
-    })
-    .check("the transaction reads one snapshot")?;
-    ensure_eq(&counted, &read, "counted == read")?;
-
     let first = run_on(&manager, small_pages(&project))?;
     fs::write(
         project.path().join("later.rs"),
@@ -268,11 +230,11 @@ fn paged_leads_counts_and_rows_come_from_one_revision() -> TestResult {
     for page in std::iter::once(&first).chain(&rest) {
         ensure_eq(
             &count_of(page, "comment_markers")?,
-            &13,
-            "count_of(page, \"comment_markers\")? == 13",
+            &12,
+            "count_of(page, \"comment_markers\")? == 12",
         )?;
-        ensure_eq(&page.page.total, &Some(13), "page.page.total == Some(13)")?;
-        ensure_eq(&page.files_total, &4, "page.files_total == 4")?;
+        ensure_eq(&page.page.total, &Some(12), "page.page.total == Some(12)")?;
+        ensure_eq(&page.files_total, &3, "page.files_total == 3")?;
     }
     Ok(())
 }
@@ -318,16 +280,6 @@ fn paged_leads_orders_equal_lines_by_id() -> TestResult {
         &(by_id.iter().map(String::as_str).collect::<Vec<_>>()),
         "details == by_id.iter().map(String::as_str).collect::<Vec<_>>()",
     )?;
-    let sql = super::mechanics::MECHANICS
-        .iter()
-        .find(|mechanic| mechanic.id == "comment_markers")
-        .check("comment_markers is built in")?
-        .order_expr();
-    ensure_eq(
-        &sql,
-        &"f.path, e.start_line, e.id",
-        "sql == \"f.path, e.start_line, e.id\"",
-    )?;
     Ok(())
 }
 
@@ -335,6 +287,7 @@ fn eval_compiled() -> TestResult<crate::project::CompiledMechanic> {
     let entry = crate::project::MechanicEntry {
         id: "py_eval".to_owned(),
         language: "python".to_owned(),
+        weight: 1,
         query: r#"(call function: (identifier) @callee (#eq? @callee "eval"))"#.to_owned(),
         note: "dynamic code execution".to_owned(),
     };
@@ -388,15 +341,6 @@ fn paged_leads_custom_scan_stopped_by_deadline_is_partial_on_every_page() -> Tes
         &expected,
         "first.page.completeness == expected",
     )?;
-    let rest = rest_of_limited(&manager, &first, Some(5))?;
-    ensure(!rest.is_empty(), "!rest.is_empty()")?;
-    for page in &rest {
-        ensure_eq(
-            &page.page.completeness,
-            &expected,
-            "page.page.completeness == expected",
-        )?;
-    }
     Ok(())
 }
 

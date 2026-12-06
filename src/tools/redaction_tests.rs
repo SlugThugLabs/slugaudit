@@ -131,8 +131,9 @@ fn sync_and_report_logging_omits_source_content() -> TestResult {
 
 #[test]
 fn error_payload_carries_static_code_and_remedy_only() -> TestResult {
+    let empty = crate::tools::mechanic::catalog::Catalog { custom: Vec::new() };
     let Err(error) =
-        crate::tools::leads::mechanics::resolve_mechanic(Some("SENTINEL_MECHANIC_9147"))
+        crate::tools::leads::mechanics::resolve_selected(Some("SENTINEL_MECHANIC_9147"), &empty)
     else {
         return Err("an unknown mechanic must fail".to_owned()).check("unexpected outcome");
     };

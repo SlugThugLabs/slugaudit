@@ -8,12 +8,14 @@
 
 use std::path::Path;
 
-/// Whether `path` has a `.jsonc` extension, opting into JSON-with-comments and
-/// trailing-comma normalization while keeping `.json` files strict.
+/// Whether `path` opts into JSON-with-comments and trailing-comma
+/// normalization (`*.jsonc` or Zed's `zed/settings.json`), while keeping plain
+/// `.json` files strict.
 pub(super) fn is_jsonc_path(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonc"))
+        || path.ends_with("zed/settings.json")
 }
 
 /// Returns `true` when `input` contains any `//` line comment or `/*` block

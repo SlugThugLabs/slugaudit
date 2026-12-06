@@ -46,7 +46,7 @@ const CASES: &[Case] = &[
     Case {
         agent: "bob",
         cli: true,
-        invocations: &["mcp add --transport stdio --scope global slugaudit {bin}"],
+        invocations: &["mcp add --transport stdio --scope global slugaudit -- {bin}"],
         written: None,
     },
     Case {
@@ -226,7 +226,7 @@ fn disconnecting_an_entry_with_nothing_to_remove_says_so() -> TestResult {
     fs::create_dir_all(&bin_dir).check("mkdir bin")?;
     let binary = PathBuf::from(env!("CARGO_BIN_EXE_slugaudit"));
 
-    let output = hermetic_output(&binary, &home, &bin_dir, &["disconnect", "goose"])?;
+    let output = hermetic_output(&binary, &home, &bin_dir, &["disconnect", "cursor"])?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     ensure(
@@ -353,14 +353,13 @@ fn interactive_connect_reports_end_of_input_instead_of_an_invalid_choice() -> Te
 }
 
 /// Interactive `slugaudit disconnect` lists connected JSON/JSONC configs and
-/// removes the selected entry while reporting manual-only configs explicitly.
+/// removes the selected entry.
 #[test]
-fn interactive_disconnect_removes_chosen_opencode_jsonc_and_notes_manual_goose() -> TestResult {
+fn interactive_disconnect_removes_chosen_opencode_jsonc() -> TestResult {
     let temp = tempfile::tempdir().check("temp dir")?;
     let home = temp.path().join("home");
     let bin_dir = temp.path().join("bin");
     fs::create_dir_all(home.join(".config/opencode")).check("mkdir opencode")?;
-    fs::create_dir_all(home.join(".config/goose")).check("mkdir goose")?;
     fs::create_dir_all(&bin_dir).check("mkdir bin")?;
 
     let opencode_cfg = home.join(".config/opencode/opencode.jsonc");
@@ -369,13 +368,6 @@ fn interactive_disconnect_removes_chosen_opencode_jsonc_and_notes_manual_goose()
         "{\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"mcp\": {\n    \"slugaudit\": {\n      \"type\": \"local\",\n      \"command\": [\"/bin/slugaudit\",],\n      \"enabled\": true,\n    },\n  },\n}\n",
     )
     .check("write opencode.jsonc")?;
-
-    let goose_cfg = home.join(".config/goose/config.yaml");
-    fs::write(
-        &goose_cfg,
-        "extensions:\n  slugaudit:\n    type: stdio\n    cmd: /bin/slugaudit\n",
-    )
-    .check("write goose config")?;
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_slugaudit"))
         .arg("disconnect")
@@ -401,10 +393,6 @@ fn interactive_disconnect_removes_chosen_opencode_jsonc_and_notes_manual_goose()
             "interactive disconnect failed: {}",
             String::from_utf8_lossy(&output.stderr)
         ),
-    )?;
-    ensure(
-        stdout.contains("Goose CLI is configured manually"),
-        format!("manual goose removal note expected: {stdout}"),
     )?;
     ensure(
         stdout.contains("1) OpenCode") && stdout.contains("Done."),

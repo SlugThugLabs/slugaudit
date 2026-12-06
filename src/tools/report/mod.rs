@@ -292,26 +292,24 @@ pub struct ReportResponse {
     /// when the file was skipped and no content was retained. The count is
     /// a path match, not a statement about the file's content.
     pub credential_pattern_file_count: i64,
-    /// Every mechanic `leads` counts — session entries for this project, then
-    /// the built-ins — with its source and the author's note. On the first
-    /// `report` for this project on this server only, `note` also explains how
-    /// mechanics work.
+    /// Registered session mechanics for this project. On the first `report` for
+    /// this project on this server only, `note` explains how mechanics work.
     pub mechanics: ReportMechanics,
 }
 
 /// The one-time note the first `report` of a project on this server carries.
-const MECHANICS_NOTE: &str = "The built-in mechanics are counting primitives, not a checklist. \
-    What counts as a signal in this codebase is your decision. Register one with `mechanic` \
-    action `add` (`id`, `language`, `query` with exactly one capture, `note`; pass `limit: 0` \
-    for counts-only in `first_count` or a small `limit` to sample rows); `leads` then counts \
-    and pages it beside the built-ins. Entries last until this server exits.";
+const MECHANICS_NOTE: &str = "SlugAudit ships zero preset leads or canned risk scores. Define and \
+    weight your own Tree-sitter signals with `mechanic` action `add` (`id`, `language`, `query` \
+    with 1 capture, `note`, optional `weight` 1..=1000; pass `limit: 0` for counts-only in \
+    `first_count`). Then `leads` counts and ranks hotspot files using your weights. Recipes and \
+    schema: `slugaudit://queries/README.md`, `slugaudit://schema.sql`.";
 
 /// The mechanics section of a report.
 #[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct ReportMechanics {
     /// Present on the first `report` for this project on this server only; `null` after.
     pub note: Option<String>,
-    /// Every loaded mechanic for this project: session, then builtin.
+    /// Every registered session mechanic for this project, oldest first.
     pub entries: Vec<MechanicListing>,
 }
 

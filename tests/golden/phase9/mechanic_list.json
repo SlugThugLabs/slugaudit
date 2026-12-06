@@ -4,70 +4,13 @@
   "response": {
     "action": "list",
     "id": null,
-    "source": null,
     "mechanics": [
       {
         "id": "println_calls",
-        "source": "session",
-        "note": "println macro calls",
         "language": "rust",
-        "query": "(macro_invocation macro: (identifier) @m (#eq? @m \"println\"))"
-      },
-      {
-        "id": "unwrap_calls",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "expect_calls",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "panic_calls",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "todo_calls",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "assert_calls",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "diagnostics",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "comment_markers",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
-      },
-      {
-        "id": "credential_files",
-        "source": "builtin",
-        "note": null,
-        "language": null,
-        "query": null
+        "weight": 1,
+        "query": "(macro_invocation macro: (identifier) @m (#eq? @m \"println\"))",
+        "note": "println macro calls"
       }
     ],
     "first_count": null

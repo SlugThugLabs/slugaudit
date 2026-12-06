@@ -18,7 +18,7 @@ pub(super) fn config_has_slugaudit_entry(path: &Path, shape: ConfigShape) -> std
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"));
-    if !is_toml && !matches!(shape, ConfigShape::GooseExtensions | ConfigShape::Unknown) {
+    if !is_toml && !matches!(shape, ConfigShape::Unknown) {
         return has_slugaudit(path, shape.sections());
     }
     let Some(content) = readable_config(path)? else {

@@ -17,7 +17,7 @@ workspace = true
 
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
-slugaudit-mcp-rust = { version = "1.1.0", path = "../.." }
+slugaudit-mcp-rust = { version = "1.2.0", path = "../.." }
 
 [dev-dependencies]
 slugaudit-test-check = { version = "0.0.0", path = "../test_check" }

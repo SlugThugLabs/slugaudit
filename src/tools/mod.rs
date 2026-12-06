@@ -56,12 +56,10 @@ pub use finding::{
 };
 pub use health::{HealthRequest, HealthResponse, health};
 pub use leads::{
-    CompactLeadRow, FileCount, LeadMode, LeadRow, LeadRows, LeadsRequest, LeadsResponse,
-    MechanicCount, leads,
+    CompactLeadRow, FileCount, LeadMode, LeadRow, LeadRows, LeadSort, LeadsRequest, LeadsResponse,
+    MechanicCount, RankedFile, leads,
 };
-pub use mechanic::{
-    MechanicAction, MechanicListing, MechanicRequest, MechanicResponse, MechanicSource, mechanic,
-};
+pub use mechanic::{MechanicAction, MechanicListing, MechanicRequest, MechanicResponse, mechanic};
 pub use page::{Completeness, LegacyPaging, Page, PageLimit};
 #[cfg(test)]
 pub(crate) use paginate::{CutStep, ServedRows, paginate_rows};

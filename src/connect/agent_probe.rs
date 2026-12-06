@@ -24,8 +24,11 @@ impl AgentDef {
         if self.config_path_exists(&path)? {
             return Ok(true);
         }
+        let shared_gemini_dir = home.join(".gemini");
         match path.parent() {
-            Some(parent) if parent != home => self.config_path_exists(parent),
+            Some(parent) if parent != home && parent != shared_gemini_dir => {
+                self.config_path_exists(parent)
+            }
             _ => Ok(false),
         }
     }
@@ -38,7 +41,7 @@ impl AgentDef {
     /// Returns true if this agent's local config file already has SlugAudit.
     ///
     /// Config files only: no client CLI is ever spawned to ask. A client with
-    /// no known config file (`ConfigPath::Unverified`: agy, amp, q) is always
+    /// no known config file (`ConfigPath::Unverified`: amp, q) is always
     /// reported as not detected.
     ///
     /// # Errors
@@ -147,19 +150,16 @@ pub(super) enum DisconnectCandidate {
 /// Categorized scan of all registered agents for interactive `disconnect`.
 pub(super) struct DisconnectScan {
     pub(super) candidates: Vec<DisconnectCandidate>,
-    pub(super) manual_only: Vec<AgentDef>,
     pub(super) unchecked: Vec<ProbeFailure>,
 }
 
-/// Scans [`AGENTS`] for active connections, manual-only entries, and CLI-managed
-/// clients without local config paths.
+/// Scans [`AGENTS`] for active connections and CLI-managed clients without
+/// local config paths.
 pub(super) fn scan_disconnect_candidates(home: Option<&Path>) -> DisconnectScan {
     let mut candidates = Vec::new();
-    let mut manual_only = Vec::new();
     let mut unchecked = Vec::new();
     for agent in AGENTS {
         match agent.is_connected(home) {
-            Ok(true) if agent.manual_steps => manual_only.push(*agent),
             Ok(true) => candidates.push(DisconnectCandidate::Connected(*agent)),
             Ok(false)
                 if matches!(agent.strategy, Strategy::CliDirect)
@@ -177,7 +177,6 @@ pub(super) fn scan_disconnect_candidates(home: Option<&Path>) -> DisconnectScan 
     }
     DisconnectScan {
         candidates,
-        manual_only,
         unchecked,
     }
 }

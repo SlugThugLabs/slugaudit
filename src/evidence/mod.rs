@@ -302,7 +302,6 @@ pub(super) fn parse_tree_with_grammar(
     }
 }
 
-pub(crate) use calls::call_languages;
 #[cfg(test)]
 pub(crate) use normalize::extract;
 pub(crate) use normalize::extract_within;

@@ -1,15 +1,13 @@
-//! The mechanic catalogue one call sees: this project's session entries and
-//! the built-ins, in that order, plus entry validation and Tree-sitter query
-//! compilation for `mechanic add`.
+//! The mechanic catalogue one call sees: this project's session entries,
+//! plus entry validation and Tree-sitter query compilation for `mechanic add`.
 
-use super::{MechanicListing, MechanicSource};
+use super::MechanicListing;
 use crate::error_codes::{ErrorCode, invalid_params_with_code};
 use crate::model::ResourceLimits;
-use crate::project::{MechanicEntry, SessionMechanics};
+use crate::project::{MAX_MECHANIC_WEIGHT, MechanicEntry, SessionMechanics};
 use crate::tools::grammar::{
     check_non_alias_non_prose_language, load_grammar, map_grammar_load_error,
 };
-use crate::tools::leads::mechanics::MECHANICS;
 use crate::util::LockPoisoned;
 use rmcp::ErrorData;
 use std::path::Path;
@@ -26,7 +24,6 @@ pub(super) const MAX_LANGUAGE_BYTES: usize = 64;
 /// A loaded entry with its pre-compiled Tree-sitter query.
 pub(in crate::tools) struct Registered {
     pub(in crate::tools) entry: MechanicEntry,
-    pub(in crate::tools) source: MechanicSource,
     pub(in crate::tools) query: Arc<Query>,
 }
 
@@ -37,23 +34,18 @@ pub(in crate::tools) struct Catalog {
 }
 
 impl Catalog {
-    /// Every loaded entry, session first, then builtin.
+    /// Every loaded session entry, oldest first.
     pub(in crate::tools) fn listings(&self) -> Vec<MechanicListing> {
-        let custom = self.custom.iter().map(|registered| MechanicListing {
-            id: registered.entry.id.clone(),
-            source: registered.source,
-            note: Some(registered.entry.note.clone()),
-            language: Some(registered.entry.language.clone()),
-            query: Some(registered.entry.query.clone()),
-        });
-        let builtin = MECHANICS.iter().map(|mechanic| MechanicListing {
-            id: mechanic.id.to_owned(),
-            source: MechanicSource::Builtin,
-            note: None,
-            language: None,
-            query: None,
-        });
-        custom.chain(builtin).collect()
+        self.custom
+            .iter()
+            .map(|registered| MechanicListing {
+                id: registered.entry.id.clone(),
+                language: registered.entry.language.clone(),
+                weight: registered.entry.weight,
+                query: registered.entry.query.clone(),
+                note: registered.entry.note.clone(),
+            })
+            .collect()
     }
 
     /// Position of a loaded entry in `custom`.
@@ -62,11 +54,6 @@ impl Catalog {
             .iter()
             .position(|registered| registered.entry.id == id)
     }
-}
-
-/// True for the id of a built-in mechanic.
-pub(super) fn is_builtin(id: &str) -> bool {
-    MECHANICS.iter().any(|mechanic| mechanic.id == id)
 }
 
 /// True when every byte of `text` is one of `a-z`, `0-9` or `_`.
@@ -99,6 +86,11 @@ fn check_shape(entry: &MechanicEntry, limits: &ResourceLimits) -> Result<(), Str
         ));
     }
     check_non_alias_non_prose_language(&entry.language)?;
+    if entry.weight == 0 || entry.weight > MAX_MECHANIC_WEIGHT {
+        return Err(format!(
+            "weight must be between 1 and {MAX_MECHANIC_WEIGHT}"
+        ));
+    }
     if entry.query.trim().is_empty() {
         return Err("query must not be empty".to_owned());
     }
@@ -166,7 +158,6 @@ pub(in crate::tools) fn load(
         .into_iter()
         .map(|compiled| Registered {
             entry: compiled.entry,
-            source: MechanicSource::Session,
             query: compiled.compiled,
         })
         .collect();

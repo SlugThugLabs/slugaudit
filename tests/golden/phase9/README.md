@@ -40,7 +40,7 @@ unreachable today.
 ## Cases -> files
 | Case | Fixture |
 |---|---|
-| leads first-call overview | `leads_overview.json` |
+| leads empty-catalogue overview | `leads_overview.json` |
 | leads counts only | `leads_counts_only.json` |
 | leads rows page 1 / page 2 (limit 5, offset contract) | `leads_rows_page1.json`, `leads_rows_page2.json` |
 | leads compact | `leads_compact.json` |

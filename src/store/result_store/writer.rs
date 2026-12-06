@@ -57,7 +57,7 @@ pub struct ResultWriter<'s> {
     next_ord: u64,
     rows_since_check: usize,
     bytes_since_check: usize,
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) batches: usize,
     failed: bool,
     #[cfg(test)]
@@ -69,7 +69,9 @@ pub struct ResultWriter<'s> {
 pub(crate) enum Fault {
     #[default]
     None,
+    #[cfg(target_os = "linux")]
     MaxPages(u32),
+    #[cfg(target_os = "linux")]
     FailBeforeBatch(usize),
     IncompleteMeta,
 }
@@ -77,6 +79,7 @@ pub(crate) enum Fault {
 #[cfg(test)]
 impl ResultWriter<'_> {
     pub(crate) fn inject(&mut self, fault: Fault) -> Result<(), ResultStoreError> {
+        #[cfg(target_os = "linux")]
         if let Fault::MaxPages(pages) = fault {
             self.conn
                 .query_row(&format!("PRAGMA max_page_count={pages}"), [], |_| Ok(()))
@@ -87,13 +90,16 @@ impl ResultWriter<'_> {
     }
 
     fn before_batch(&self) -> Result<(), ResultStoreError> {
-        match self.fault {
-            Fault::FailBeforeBatch(n) if n == self.batches => Err(ResultStoreError::unavailable(
+        #[cfg(target_os = "linux")]
+        if let Fault::FailBeforeBatch(n) = self.fault
+            && n == self.batches
+        {
+            return Err(ResultStoreError::unavailable(
                 "injected batch failure",
                 std::io::Error::other("injected"),
-            )),
-            _ => Ok(()),
+            ));
         }
+        Ok(())
     }
 
     fn final_state(&self) -> &'static str {
@@ -147,7 +153,7 @@ impl ResultStore {
             next_ord: 0,
             rows_since_check: 0,
             bytes_since_check: 0,
-            #[cfg(test)]
+            #[cfg(all(test, target_os = "linux"))]
             batches: 0,
             failed: false,
             #[cfg(test)]
@@ -270,7 +276,7 @@ impl ResultWriter<'_> {
     /// After each batch: consult the fault seam, then abort once this file
     /// alone exceeds the whole budget.
     fn checkpoint(&mut self) -> Result<(), ResultStoreError> {
-        #[cfg(test)]
+        #[cfg(all(test, target_os = "linux"))]
         {
             self.batches = self
                 .batches

@@ -176,3 +176,34 @@ fn opencode_jsonc_refuses_to_overwrite_existing_comments_and_handles_trailing_co
         },
     )
 }
+
+#[test]
+fn zed_settings_json_accepts_comments_and_trailing_commas() -> TestResult {
+    ensure(
+        is_jsonc_path(Path::new("/home/u/.config/zed/settings.json")),
+        "zed/settings.json is treated as JSONC",
+    )?;
+    let home = tempfile::tempdir().check("home")?;
+    let zed = find_agent("zed").check("zed")?;
+    let cfg = zed.config.resolve(home.path()).check("zed config path")?;
+    std::fs::create_dir_all(cfg.parent().check("parent")?).check("mkdir")?;
+    let raw = "{\n  // Zed settings\n  \"theme\": \"One Dark\",\n}\n";
+    std::fs::write(&cfg, raw).check("write zed settings")?;
+
+    ensure(
+        !zed.is_connected(Some(home.path())).check("probe zed")?,
+        "unconnected commented zed settings probes cleanly",
+    )?;
+    let err = connect_agent(&zed, Path::new("/bin/slugaudit"), Some(home.path()))
+        .check_err("commented zed settings refuses to strip comments")?;
+    ensure(
+        matches!(err, ConnectError::CommentedConfig { .. }),
+        format!("expected CommentedConfig, got {err:?}"),
+    )?;
+    ensure_eq(
+        &std::fs::read_to_string(&cfg).check("read zed")?,
+        &raw,
+        "commented zed settings untouched",
+    )?;
+    Ok(())
+}

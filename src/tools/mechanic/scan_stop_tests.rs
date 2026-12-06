@@ -141,20 +141,20 @@ fn partial_stop_catalog() -> TestResult<mechanic_catalog::Catalog> {
                 entry: crate::project::MechanicEntry {
                     id: "let_quads".to_owned(),
                     language: "rust".to_owned(),
+                    weight: 1,
                     query: OVERFLOW_LET_QUERY.to_owned(),
                     note: "paired lets".to_owned(),
                 },
-                source: MechanicSource::Session,
                 query: Arc::clone(&query),
             },
             mechanic_catalog::Registered {
                 entry: crate::project::MechanicEntry {
                     id: "py_eval".to_owned(),
                     language: "python".to_owned(),
+                    weight: 1,
                     query: OVERFLOW_LET_QUERY.to_owned(),
                     note: "unreached python mechanic".to_owned(),
                 },
-                source: MechanicSource::Session,
                 query,
             },
         ],

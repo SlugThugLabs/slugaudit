@@ -48,9 +48,10 @@ history conflicts with the owner, the owner wins.
   path jails, symlink/`NOFOLLOW` refusals, file-permission policing, locks
   beyond dead-session cleanup, or network-filesystem refusal.
   <!-- Owner decision (2026-10-31, clarified 2026-11-26): the host coding harness already owns the permission boundary, and the model already has access to the repo files. `project.db` and `results/` are disposable scratch holding only data from that repo. Bound accidental runaway calls (read-only `query`, time/step/byte caps); never build defenses against the model tampering with our own scratch DB or layers to police our own layers. -->
-- No feature that ranks, scores, decides what matters, or gives the model a
-  checklist. Built-in leads only count. The model chooses its own signals.
-  <!-- Owner decision (2026-10-31): when the tool hands the model findings or a checklist, the model starts to treat running the tool as doing the audit. When the model sets up its own signals, the tool stays a helper. -->
+- SlugAudit ships no preset leads, checklists, or built-in risk scores. The
+  model sets up its own mechanics and weights, and `leads` counts and ranks
+  files strictly from what the model defined for that session.
+  <!-- Owner decision (2026-10-31, updated 2026-12-06): when the tool hands the model findings or a checklist, the model starts to treat running the tool as doing the audit. `mechanic` starts empty so the model sets up and weights its own signals, and `leads` ranks files using the model's own weights. -->
 - Rust is the only tested language. Other languages stay working, are
   flagged in `notices`, and get no new tests or fixes unless a user reports
   a bug.

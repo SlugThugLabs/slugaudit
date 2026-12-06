@@ -20,83 +20,42 @@
     "mechanic_counts": [
       {
         "mechanic": "unwrap_calls",
-        "source": "builtin",
-        "note": null,
+        "weight": 1,
         "count": 0,
+        "score": 0,
         "files": 0,
         "covers": [
           "rust"
-        ]
-      },
-      {
-        "mechanic": "expect_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 3,
-        "files": 3,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "panic_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "todo_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "assert_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "diagnostics",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
+        ],
+        "note": "unwrap calls"
       },
       {
         "mechanic": "comment_markers",
-        "source": "builtin",
-        "note": null,
+        "weight": 1,
         "count": 15,
+        "score": 15,
         "files": 3,
         "covers": [
           "rust"
-        ]
+        ],
+        "note": "TODO/FIXME comments"
+      }
+    ],
+    "ranked_files": [
+      {
+        "file": "mod0.rs",
+        "score": 5,
+        "hits": 5
       },
       {
-        "mechanic": "credential_files",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
+        "file": "mod1.rs",
+        "score": 5,
+        "hits": 5
+      },
+      {
+        "file": "mod2.rs",
+        "score": 5,
+        "hits": 5
       }
     ],
     "notices": [],

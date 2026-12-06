@@ -84,6 +84,7 @@ fn respond(served: ServedRows<StoredLead, Extras>) -> Result<LeadsResponse, Erro
         page,
         overview: None,
         mechanic_counts: extras.counts,
+        ranked_files: extras.ranked_files,
         notices: extras.notices,
         files_not_parsed: extras.files_not_parsed,
         rows,

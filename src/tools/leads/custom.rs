@@ -1,9 +1,14 @@
-//! Single-pass registered-mechanic scan inside `leads`: tallies counts,
-//! optionally collects rows in catalogue order, and feeds them into `Feed`.
+//! Single-pass registered-mechanic scan inside `leads`: tallies counts and
+//! per-file weighted scores, optionally retains hits, and feeds them in
+//! `LeadSort` order.
 
-use super::coverage::LanguagesRead;
-use super::stored::Feed;
-use super::{CompactLeadRow, LeadMode, LeadRow, MAX_DETAIL_CHARS, MechanicCount, clip_detail};
+use super::{
+    CompactLeadRow, LeadMode, LeadRow, LeadSort, MAX_DETAIL_CHARS, MechanicCount, RankedFile,
+    clip_detail,
+    coverage::LanguagesRead,
+    ranking::{RetainedHit, ScoreBoard, sort_hits},
+    stored::Feed,
+};
 use crate::tools::context::internal_error;
 use crate::tools::mechanic::catalog::Catalog;
 use crate::tools::mechanic::scan::{self as mechanic_scan, ScanEnd};
@@ -40,42 +45,34 @@ impl Tally {
     }
 }
 
-struct RetainedHit {
-    file: String,
-    line: i64,
-    text: String,
-}
-
 /// Output of one custom-mechanic scan pass over the current transaction.
 pub(super) struct CustomScan {
     pub(super) counts: Vec<MechanicCount>,
-    rows_by_entry: Vec<Vec<RetainedHit>>,
+    pub(super) ranked_files: Vec<RankedFile>,
+    board: ScoreBoard,
+    hits: Vec<RetainedHit>,
     pub(super) completeness: Completeness,
 }
 
 impl CustomScan {
-    pub(super) fn feed_entry(
-        &self,
+    pub(super) fn feed_rows(
+        mut self,
         catalog: &Catalog,
-        index: usize,
         mode: LeadMode,
+        sort: LeadSort,
         feed: &mut Feed<'_, '_, '_>,
     ) -> Result<(), ErrorData> {
-        let registered = catalog
-            .custom
-            .get(index)
-            .ok_or_else(|| index_out_of_range("custom", index, catalog.custom.len()))?;
-        let held = self
-            .rows_by_entry
-            .get(index)
-            .ok_or_else(|| index_out_of_range("rows_by_entry", index, self.rows_by_entry.len()))?;
-        let id = registered.entry.id.as_str();
-        for hit in held {
+        sort_hits(&mut self.hits, &self.board, sort);
+        for hit in self.hits {
+            let registered = catalog
+                .custom
+                .get(hit.entry)
+                .ok_or_else(|| index_out_of_range("custom", hit.entry, catalog.custom.len()))?;
             match mode {
                 LeadMode::Full => feed.full(full_row(&hit.file, hit.line, &hit.text))?,
                 LeadMode::Compact => feed.compact(CompactLeadRow {
-                    mechanic: id.to_owned(),
-                    file: hit.file.clone(),
+                    mechanic: registered.entry.id.clone(),
+                    file: hit.file,
                     line: hit.line,
                 })?,
             }
@@ -95,24 +92,28 @@ pub(super) fn scan_entries(
 ) -> Result<CustomScan, ErrorData> {
     let entry_len = catalog.custom.len();
     let mut tallies = vec![Tally::default(); entry_len];
-    let mut rows_by_entry: Vec<Vec<RetainedHit>> = (0..entry_len).map(|_| Vec::new()).collect();
+    let mut board = ScoreBoard::default();
+    let mut hits: Vec<RetainedHit> = Vec::new();
     let end = if scanned.is_empty() {
         ScanEnd::Finished
     } else {
         mechanic_scan::scan(tx, &catalog.custom, scanned, glob, deadline, &mut |hit| {
+            let registered = catalog
+                .custom
+                .get(hit.entry)
+                .ok_or_else(|| index_out_of_range("custom", hit.entry, entry_len))?;
             tallies
                 .get_mut(hit.entry)
                 .ok_or_else(|| index_out_of_range("tallies", hit.entry, entry_len))?
                 .record(hit.file)?;
+            board.record(hit.file, registered.entry.weight)?;
             if retain_rows {
-                rows_by_entry
-                    .get_mut(hit.entry)
-                    .ok_or_else(|| index_out_of_range("rows_by_entry", hit.entry, entry_len))?
-                    .push(RetainedHit {
-                        file: hit.file.to_owned(),
-                        line: hit.line,
-                        text: hit.text.to_owned(),
-                    });
+                hits.push(RetainedHit {
+                    entry: hit.entry,
+                    file: hit.file.to_owned(),
+                    line: hit.line,
+                    text: hit.text.to_owned(),
+                });
             }
             Ok(())
         })?
@@ -122,6 +123,7 @@ pub(super) fn scan_entries(
         ScanEnd::Stopped(stop) => Some(&stop.covered_languages),
     };
     let counts = build_counts(catalog, scanned, &tallies, read, covered_on_stop)?;
+    let ranked_files = board.ranked_files();
     let completeness = match end {
         ScanEnd::Finished => Completeness::Complete,
         ScanEnd::Stopped(stop) => Completeness::Partial {
@@ -133,7 +135,9 @@ pub(super) fn scan_entries(
     };
     Ok(CustomScan {
         counts,
-        rows_by_entry,
+        ranked_files,
+        board,
+        hits,
         completeness,
     })
 }
@@ -156,18 +160,21 @@ fn build_counts(
                 .get(index)
                 .ok_or_else(|| index_out_of_range("tallies", index, tallies.len()))?;
             let covers = match covered_on_stop {
-                Some(covered) if !covered.contains(registered.entry.language.as_str()) => {
-                    Vec::new()
-                }
+                Some(covered) if !covered.contains(registered.entry.language.as_str()) => vec![],
                 _ => read.covers_language(&registered.entry.language),
             };
+            let score = tally
+                .count
+                .checked_mul(i64::from(registered.entry.weight))
+                .ok_or_else(|| internal_error("scoring mechanic hits", "score overflowed"))?;
             Ok(MechanicCount {
                 mechanic: registered.entry.id.clone(),
-                source: registered.source,
-                note: Some(registered.entry.note.clone()),
+                weight: registered.entry.weight,
                 count: tally.count,
+                score,
                 files: tally.files,
                 covers,
+                note: registered.entry.note.clone(),
             })
         })
         .collect()
@@ -187,7 +194,7 @@ fn full_row(file: &str, line: i64, text: &str) -> LeadRow {
 pub(super) fn index_out_of_range(what: &str, index: usize, len: usize) -> ErrorData {
     internal_error(
         "indexing custom mechanics",
-        format!("{what} index {index} is out of range for length {len}"),
+        format!("{what} index {index} >= {len}"),
     )
 }
 

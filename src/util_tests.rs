@@ -7,7 +7,7 @@ use crate::util::{
     CappedReadError, Style, at_least_timestamp, exceeds_input_bytes, hex_encode, lock, now_unix,
     read_file_capped_bytes,
 };
-use slugaudit_test_check::{Check, CheckErr, TestResult, ensure, ensure_eq, ensure_ne};
+use slugaudit_test_check::{Check, CheckErr, TestResult, ensure, ensure_eq};
 use std::sync::{Arc, Mutex};
 
 #[test]
@@ -426,25 +426,6 @@ fn input_byte_bound_check_is_utf8_safe_and_exact() -> TestResult {
         exceeds_input_bytes("abcd", 3),
         "four ASCII bytes exceed a three-byte cap",
     )?;
-    Ok(())
-}
-
-#[test]
-fn redacted_log_ids_are_stable_without_containing_input() -> TestResult {
-    let sample = "/workspace/repo-alpha/src/lib.rs";
-    let first = crate::util::redacted_log_id(sample.as_bytes());
-    let second = crate::util::redacted_path(std::path::Path::new(sample));
-    ensure_eq(
-        &first,
-        &second,
-        "byte and path correlation hashes produce the same digest",
-    )?;
-    ensure_ne(
-        &first,
-        &sample,
-        "correlation digest never equals the raw path",
-    )?;
-    ensure_eq(&first.len(), &64, "BLAKE3 hex digest is 64 characters long")?;
     Ok(())
 }
 

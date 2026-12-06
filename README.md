@@ -58,8 +58,8 @@ slugaudit update                    # update to the latest Linux x86_64 release
 | `report` | Project snapshot: file and language counts, skipped files, import resolution, notices |
 | `query` | Read-only SQL (`SELECT` / `WITH`) over `files`, `evidence`, `dependency_edges`, and `revisions` |
 | `structure` | Tree-sitter pattern search over one file or all files of a language |
-| `leads` | Unranked counts and file/line rows for mechanical facts (`unwrap`/`expect`/`panic`/`unreachable`/`todo`/`unimplemented`/`assert*` calls, comment markers, diagnostics, credential-shaped paths) |
-| `mechanic` | Register, list, or remove session Tree-sitter counters for `leads` |
+| `leads` | Counts, weighted scores, hotspot file rankings, and paged file/line rows for session mechanics set via `mechanic` (starts empty with setup instructions) |
+| `mechanic` | Register, list, or remove weighted Tree-sitter counters for `leads` |
 | `finding`, `finding_read`, `finding_clear` | Record, read, and clear this session's review findings, bound to each file's content hash |
 | `project_control` | Turn indexing `on` or `off` for a project |
 | `health` | Read-only server, database, and result-store state (never syncs) |

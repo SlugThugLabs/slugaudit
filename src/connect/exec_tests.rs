@@ -19,23 +19,23 @@ fn an_atomic_write_for_a_path_without_a_parent_reports_the_home_unavailable() ->
 
 #[test]
 fn disconnecting_without_a_config_home_reports_nothing_to_do() -> TestResult {
-    let goose = find_agent("goose").check("goose is registered")?;
+    let cursor = find_agent("cursor").check("cursor is registered")?;
 
-    let outcome = disconnect_agent(&goose, None).check("a missing home is not a failure")?;
+    let outcome = disconnect_agent(&cursor, None).check("a missing home is not a failure")?;
 
     ensure_eq(
         &outcome,
         &DisconnectOutcome::NothingToDo,
-        "goose without config home reports NothingToDo",
+        "cursor without config home reports NothingToDo",
     )?;
     Ok(())
 }
 
 #[test]
-fn disconnecting_an_entry_with_no_writable_section_or_cli_reports_nothing_to_do() -> TestResult {
+fn disconnecting_an_unconnected_agent_with_usable_config_reports_nothing_to_do() -> TestResult {
     let temp = tempfile::tempdir().check("temp dir")?;
 
-    for id in ["goose", "crush"] {
+    for id in ["agy", "bob", "cursor"] {
         let agent = find_agent(id).check(id)?;
         let outcome =
             disconnect_agent(&agent, Some(temp.path())).check("the no-op must not fail")?;
@@ -43,7 +43,7 @@ fn disconnecting_an_entry_with_no_writable_section_or_cli_reports_nothing_to_do(
         ensure_eq(
             &outcome,
             &DisconnectOutcome::NothingToDo,
-            format!("{id} with no writable section reports NothingToDo"),
+            format!("{id} when not connected reports NothingToDo"),
         )?;
     }
     Ok(())
@@ -196,19 +196,20 @@ fn disconnecting_cli_direct_with_fallback_returns_cli_error_when_json_absent() -
 
     let bin_dir = temp.path().join("bin");
     std::fs::create_dir_all(&bin_dir).check("mkdir bin")?;
-    let cli = bin_dir.join("pi");
-    std::fs::write(&cli, "#!/bin/sh\necho 'remove failed' >&2\nexit 1\n").check("write fake pi")?;
+    let cli = bin_dir.join("amp");
+    std::fs::write(&cli, "#!/bin/sh\necho 'remove failed' >&2\nexit 1\n")
+        .check("write fake amp")?;
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).check("chmod")?;
 
-    let pi = find_agent("pi").check("pi is registered")?;
+    let amp = find_agent("amp").check("amp is registered")?;
     let err = temp_env::with_var("PATH", Some(bin_dir.as_os_str()), || {
-        disconnect_agent(&pi, Some(&home))
+        disconnect_agent(&amp, Some(&home))
     })
-    .check_err("cli error must surface when json had no entry")?;
+    .check_err("cli error must surface when config path is unverified")?;
 
     ensure(
-        matches!(err, ConnectError::RemoveFailed { ref cli, .. } if cli == "pi"),
-        format!("expected RemoveFailed for pi, got {err:?}"),
+        matches!(err, ConnectError::RemoveFailed { ref cli, .. } if cli == "amp"),
+        format!("expected RemoveFailed for amp, got {err:?}"),
     )?;
     Ok(())
 }

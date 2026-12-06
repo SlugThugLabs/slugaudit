@@ -69,7 +69,11 @@ trap 'exit 143' TERM
 # Fails closed: installing silently without a retained copy would leave the
 # operator believing a revert is possible when it is not.
 retain_previous() {
+    local new_bin="$1"
     [ -f "${TARGET_PATH}" ] || return 0
+    if cmp -s "${new_bin}" "${TARGET_PATH}"; then
+        return 0
+    fi
     # `cp` would happily copy *into* a directory of that name and report
     # success, leaving the operator believing a revert is available.
     if [ -e "${PREVIOUS_PATH}" ] && [ ! -f "${PREVIOUS_PATH}" ]; then
@@ -126,7 +130,7 @@ if [ "${FROM_SOURCE}" -eq 1 ]; then
         echo "Error: expected built binary at ${BUILT_BIN}, but it was not found." >&2
         exit 1
     fi
-    retain_previous
+    retain_previous "${BUILT_BIN}"
     install_binary "${BUILT_BIN}"
 elif [ "${OS}" = "Linux" ] && [ "${ARCH}" = "x86_64" ]; then
     echo "==> Resolving latest release tag for Linux x86_64..."
@@ -198,13 +202,13 @@ elif [ "${OS}" = "Linux" ] && [ "${ARCH}" = "x86_64" ]; then
         exit 1
     fi
 
-    retain_previous
+    retain_previous "${TMP_FILE}"
     install_binary "${TMP_FILE}"
 elif command -v cargo >/dev/null 2>&1; then
     echo "==> Installing via cargo..."
     TMP_DIR="$(mktemp -d)"
     TSLP_LINK_MODE=static TSLP_LANGUAGES=rust cargo install --locked --git "https://github.com/${GITHUB_REPO}.git" --bin slugaudit --root "${TMP_DIR}"
-    retain_previous
+    retain_previous "${TMP_DIR}/bin/slugaudit"
     install_binary "${TMP_DIR}/bin/slugaudit"
 else
     echo "Error: Pre-built binary currently available for Linux x86_64." >&2

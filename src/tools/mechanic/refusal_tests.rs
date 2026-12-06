@@ -6,21 +6,6 @@ use super::*;
 use slugaudit_test_check::{Check, CheckErr, TestResult, ensure, ensure_eq};
 
 #[test]
-fn adding_the_id_of_a_builtin_is_refused() -> TestResult {
-    let project = python_project()?;
-    let path = path_of(&project)?;
-    let manager = sync::SourceSyncManager::default();
-
-    let error = refusal(
-        &manager,
-        add(&path, "comment_markers", "python", EVAL_QUERY),
-    )?;
-
-    assert_refused(&error, "can never remove, rename or override a built-in")?;
-    Ok(())
-}
-
-#[test]
 fn adding_an_id_already_registered_for_the_session_is_refused() -> TestResult {
     let project = python_project()?;
     let path = path_of(&project)?;
@@ -107,17 +92,17 @@ fn an_id_outside_the_charset_is_refused() -> TestResult {
 }
 
 #[test]
-fn removing_a_builtin_is_refused() -> TestResult {
+fn removing_an_unregistered_id_is_refused() -> TestResult {
     let project = python_project()?;
     let path = path_of(&project)?;
     let manager = sync::SourceSyncManager::default();
 
     let error = refusal(
         &manager,
-        action(&path, MechanicAction::Remove, Some("diagnostics")),
+        action(&path, MechanicAction::Remove, Some("missing_id")),
     )?;
 
-    assert_refused(&error, "built-ins can never be removed")?;
+    assert_refused(&error, "no registered mechanic has id")?;
     Ok(())
 }
 
@@ -226,6 +211,7 @@ fn mechanic_add_commit_entry_refuses_when_project_disabled_mid_scan() -> TestRes
     let entry = crate::project::MechanicEntry {
         id: "py_eval".to_owned(),
         language: "python".to_owned(),
+        weight: 1,
         query: EVAL_QUERY.to_owned(),
         note: "dynamic eval".to_owned(),
     };

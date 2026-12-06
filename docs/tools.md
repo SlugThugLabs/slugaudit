@@ -132,28 +132,28 @@ Example:
 
 Counts and rows of mechanical facts. Nothing is ranked, scored or judged. What matters is your call.
 
-On the first `leads` call for a project in a server session (unless `mechanic` with `action: "add"` has already succeeded for that project), `leads` returns a one-time setup `overview` explaining how to register project-specific mechanics, with empty `mechanic_counts` (`[]`) and `rows` (`[]`). Subsequent `leads` calls omit `overview` and return the normal counts and rows.
+SlugAudit ships zero preset leads or canned risk scores. While zero mechanics are registered for a project in the current session, `leads` returns setup instructions in `overview` with empty `mechanic_counts` (`[]`), `ranked_files` (`[]`), and `rows` (`[]`). Once you register mechanics via `mechanic` (`action: "add"`), `leads` omits `overview`, counts and weights every registered mechanic, ranks hotspot files in `ranked_files`, and sorts rows by `score` (default) or `path`.
 
 Parameters:
 
 | Name | Type | Notes |
 |---|---|---|
 | `path` | string | Required unless `cursor` is given. |
-| `mechanic` | string | One mechanic id. Omit (with default `mode: full`) to get counts only (`rows: []`). |
-| `pattern` | string | Path filter: substring match without `*`/`?` (e.g. `src/` matches nested subdirectories recursively); path GLOB with `*`/`?` (`src/*` matches direct children only; `src/**` matches recursively). Narrows counts and rows. |
+| `mechanic` | string | One registered mechanic id. Omit (with default `mode: full`) to get counts and `ranked_files` only (`rows: []`). |
+| `pattern` | string | Path filter: substring match without `*`/`?` (e.g. `src/` matches nested subdirectories recursively); path GLOB with `*`/`?` (`src/*` matches direct children only; `src/**` matches recursively). Narrows counts, rankings, and rows. |
 | `limit` | integer | Max rows in the page. Omit for everything that fits. `0` counts as `1`. |
-| `mode` | `full` or `compact` | `full` (default) returns counts only when `mechanic` is omitted. `compact` returns `mechanic`, `file`, `line` triples only; when `mechanic` is omitted, `compact` enumerates every mechanic's rows up to `page_bytes`. |
+| `mode` | `full` or `compact` | `full` (default) returns counts and `ranked_files` only when `mechanic` is omitted. `compact` returns `mechanic`, `file`, `line` triples only; when `mechanic` is omitted, `compact` enumerates every mechanic's rows up to `page_bytes`. |
+| `sort` | `score` or `path` | `score` (default) orders rows by file hotspot score (`sum(matches * weight)` descending), then hits descending, then path ascending. `path` orders alphabetically by file path. |
 | `page_bytes` | integer | Page size in bytes. |
 | `cursor` | string | Previous `page.cursor`. Other request fields are ignored. |
-
-Built-in mechanic ids: `unwrap_calls`, `expect_calls`, `panic_calls`, `todo_calls`, `assert_calls`, `diagnostics`, `comment_markers` (TODO, FIXME, HACK, XXX), `credential_files`. Your registered mechanics (see `mechanic`) are listed first.
 
 Key response fields:
 
 | Field | Meaning |
 |---|---|
-| `mechanic_counts` | `[{mechanic, source, note, count, files, covers}]`. Counts are complete, never paged. `source` is `session` or `builtin`. `covers` lists the languages the count read. A language missing from `covers` was not checked, so a zero there means nothing. Empty (`[]`) on the first-call `overview`. |
-| `overview` | Present only on the first `leads` call for a project when `mechanic` `add` has not yet run: setup guidance for registering custom mechanics. Omitted afterward. |
+| `mechanic_counts` | `[{mechanic, weight, count, score, files, covers, note}]`. Counts are complete, never paged. `score` is `count * weight`. `covers` lists the languages the count read. Empty (`[]`) when zero mechanics are registered. |
+| `ranked_files` | Top 25 hotspot files sorted by `score` descending (`sum(matches * weight)`), then `hits` descending, then `file` ascending. |
+| `overview` | Present whenever zero mechanics are registered for the project: setup instructions for `mechanic` `add`. Omitted once at least one mechanic is registered. |
 | `rows` | `full`: `{file, line, detail, detail_clipped}`. `compact`: `{mechanic, file, line}`. `line` is `0` when there is no span. `detail` is cut at 200 characters. |
 | `files_total`, `files_covered` | File denominators. `files_total - files_covered` is what is left. |
 | `files_not_parsed` | Indexed files whose grammar did not run or finish. While above 0, every count is a floor. `report` lists the files. |
@@ -161,12 +161,10 @@ Key response fields:
 | `oversized_row` | `true` when the first row alone is bigger than the page. |
 | `notices` | Untested-language lines for the languages the counts cover. |
 
-The call-site mechanics (`expect_calls` and the like) match Rust callee names. They read calls in rust, python, javascript, typescript, tsx, go, java and c.
-
-Example, counts first, then rows:
+Example, register a weighted mechanic, then fetch ranked hotspots and rows:
 
 ```json
-{ "path": "/home/you/code/myproject" }
+{ "path": "/home/you/code/myproject", "action": "add", "id": "expect_calls", "language": "rust", "weight": 5, "query": "((call_expression function: (field_expression field: (field_identifier) @m)) (#eq? @m \"expect\"))", "note": "expect calls" }
 ```
 ```json
 { "path": "/home/you/code/myproject", "mechanic": "expect_calls", "pattern": "src/auth/*", "mode": "compact" }
@@ -174,7 +172,7 @@ Example, counts first, then rows:
 
 ## mechanic
 
-Register, remove or list your own counters. A mechanic is a Tree-sitter query with exactly one capture. Each distinct captured node is one row.
+Register, remove or list your own weighted counters. A mechanic is a Tree-sitter query with exactly one capture. Each distinct captured node is one row.
 
 Parameters:
 
@@ -182,8 +180,9 @@ Parameters:
 |---|---|---|
 | `action` | `add`, `remove`, `list` | Required unless `cursor` is given (`cursor` continues `list`). |
 | `path` | string | Required unless `cursor` is given. |
-| `id` | string | `add`, `remove`. 1-64 characters of `a-z`, `0-9`, `_`. Never a built-in's id or one already in use. |
+| `id` | string | `add`, `remove`. 1-64 characters of `a-z`, `0-9`, `_`. Must not collide with an id already registered in this session. |
 | `language` | string | `add`. The lowercase name the index stores (`python`, `rust`, `javascript`, `tsx`). Not a pack alias such as `shell` (use `bash`). Prose is refused. |
+| `weight` | integer | `add`. Optional priority weight `1..=1000` (default `1`) used by `leads` to score and rank hotspot files. |
 | `query` | string | `add`. Tree-sitter S-expression with exactly one capture. Up to 16384 bytes by default. A query that does not compile is refused with the compiler's message. |
 | `note` | string | `add`. 1 to 1024 bytes. What the entry counts, in your words. |
 | `limit`, `page_bytes` | integer | `add`: size of the first page in `first_count` (omit `limit` for everything that fits `page_bytes`; pass `limit: 0` for counts-only with `rows: []` and no cursor, or a small `limit` to sample rows). `list`: `page_bytes` is the page size. |
@@ -191,7 +190,7 @@ Parameters:
 
 Entries are kept per project in server memory until the server exits (or `project_control` `off`). Nothing is written to disk. Limit: 64 entries.
 
-Key response fields: `action`, `id`, `source`, `mechanics` (the active catalogue). On `add`, `first_count` is the `leads` response for the new id (pass `limit: 0` for counts-only, or a small `limit` to sample). On `list`, `page` is present.
+Key response fields: `action`, `id`, `mechanics` (`[{id, language, weight, query, note}]` — the active catalogue). On `add`, `first_count` is the `leads` response for the new id (pass `limit: 0` for counts-only, or a small `limit` to sample). On `list`, `page` is present.
 
 Example:
 

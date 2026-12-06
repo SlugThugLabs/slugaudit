@@ -53,15 +53,8 @@ pub struct AgentDef {
     pub evidence: Evidence,
     /// Write the config file when the CLI is absent or its `mcp add` fails.
     pub file_fallback: bool,
-    /// The client needs manual/UI steps beyond an automated write; `connect`
-    /// refuses and prints [`AgentDef::guidance`] instead.
-    pub manual_steps: bool,
-    /// Paste-ready remedy shown when the automated path is refused, with
-    /// `{binary}` standing for the slugaudit executable. Empty when the
-    /// automated path is sufficient.
-    pub remedy: &'static str,
     /// The version (and probe date) this entry's information comes from, e.g.
-    /// `goose 1.52.0 (probed 2026-09-30)` or `vendor docs, as of 2026-09-30`.
+    /// `claude 2.1.233 (probed 2026-09-30)` or `vendor docs, as of 2026-09-30`.
     /// Never an invented version.
     pub reference: &'static str,
     /// The vendor page a human can re-check.
@@ -71,37 +64,6 @@ pub struct AgentDef {
 }
 
 impl AgentDef {
-    /// The sentence explaining why `connect` must refuse this entry, or `None`
-    /// when the automated path is sufficient.
-    #[must_use]
-    pub fn blocker(&self) -> Option<&'static str> {
-        if self.manual_steps {
-            return Some(match self.shape {
-                ConfigShape::GooseExtensions => {
-                    "its config is YAML, which the JSON writer cannot merge without clobbering it"
-                }
-                ConfigShape::Unknown => "no machine-writable shape is established for its config",
-                _ => "it requires a manual step slugaudit cannot perform",
-            });
-        }
-        None
-    }
-
-    /// The manual remedy for a refusal, with `{binary}` resolved, or `None`
-    /// when the entry carries no remedy. A path no client can represent yields
-    /// the refusal text itself, never a lossy rendering.
-    #[must_use]
-    pub fn guidance(&self, binary: &Path) -> Option<String> {
-        let remedy = self.remedy.trim();
-        if remedy.is_empty() {
-            return None;
-        }
-        Some(match binary_text(binary) {
-            Ok(text) => remedy.replace("{binary}", text),
-            Err(error) => error.to_string(),
-        })
-    }
-
     /// True when this entry registers itself by writing the config file, either
     /// as its primary strategy or as a fallback.
     #[must_use]
@@ -147,29 +109,6 @@ pub enum ConfigShape {
     /// top-level `"context_servers": { name: { command: "<string>", args: [..] } }`
     /// (zed — `command` is a STRING, sibling `args`)
     ZedContextServer,
-    /// top-level `"extensions": { name: { type: "stdio", cmd, args } }`
-    /// (goose, YAML).
-    ///
-    /// Deliberately has **no writer**. Two independent reasons, either of which
-    /// is sufficient: (1) the ecosystem has no settled YAML crate, and the
-    /// maintained option still carries a ported-C core — `serde_yaml` was
-    /// archived in March 2024, and its continuation `yaml_serde` (published by
-    /// the official YAML org; repo created Nov 2025, 8 releases to 0.10.7 in Aug
-    /// 2026) vendors the C-derived libyaml parser/emitter in-tree with real
-    /// `unsafe` (`src/libyaml/*.rs`),
-    /// which sits badly with this crate's `#![forbid(unsafe_code)]` posture and
-    /// its rule that transitive unsafe be named in the release notices; the
-    /// pure-Rust alternatives (`saphyr`/`serde-saphyr`, `yaml-rust2`) are young
-    /// with small adoption; and the solo fork `serde_yaml_ng`, which summaries
-    /// often recommend, still depends on the deprecated `unsafe-libyaml` crate
-    /// and has had no release since Sep 2025 — so none of these is a supply-chain
-    /// decision this crate should take for one client's config; and (2) even a good
-    /// parser would have to round-trip the user's file, dropping comments,
-    /// ordering and anchors, i.e. it would break the very config it was trying
-    /// to extend. So goose is instruction-only: the refusal prints a paste-ready
-    /// block (see the `goose` entry's `remedy`). Do not "fix" this by adding a
-    /// YAML dependency.
-    GooseExtensions,
     /// The written shape could not be established; writers MUST refuse.
     Unknown,
 }
@@ -184,22 +123,19 @@ impl ConfigShape {
             ConfigShape::McpServersCommandArgs => &["mcpServers", "mcp"],
             ConfigShape::OpenCodeLocal => &["mcp"],
             ConfigShape::ZedContextServer => &["context_servers"],
-            ConfigShape::GooseExtensions => &["extensions"],
             ConfigShape::Unknown => &[],
         }
     }
 
     /// The top-level key a writer must create, or `None` when this code cannot
-    /// produce the file safely: `Unknown` has no established shape, and
-    /// `GooseExtensions` is a YAML block the user pastes themselves — merging
-    /// YAML without a parser would clobber an existing config.
+    /// produce the file safely (`Unknown` has no established shape).
     #[must_use]
     pub fn write_section(self) -> Option<&'static str> {
         match self {
             ConfigShape::McpServersCommandArgs => Some("mcpServers"),
             ConfigShape::OpenCodeLocal => Some("mcp"),
             ConfigShape::ZedContextServer => Some("context_servers"),
-            ConfigShape::GooseExtensions | ConfigShape::Unknown => None,
+            ConfigShape::Unknown => None,
         }
     }
 
@@ -221,7 +157,7 @@ impl ConfigShape {
             ConfigShape::OpenCodeLocal => {
                 serde_json::json!({ "type": "local", "command": [command], "enabled": true })
             }
-            ConfigShape::GooseExtensions | ConfigShape::Unknown => {
+            ConfigShape::Unknown => {
                 return Err(ConnectError::UnsupportedAgent {
                     agent: format!("a client with a {self:?} config"),
                     reason: "its config has no JSON entry slugaudit can write".to_owned(),
@@ -340,8 +276,6 @@ pub enum Dialect {
     DashSeparatorUserScope,
     /// `mcp add --name <name> --command <binary>` (Amazon Q)
     Q,
-    /// `mcp add <name> --command <binary>` (Crush)
-    Crush,
     /// `mcp add <name> --transport stdio <binary>`. Required by OpenHands
     /// (`--transport {http,sse,stdio}` is mandatory there); accepted (stdio is
     /// already the default) by copilot, which also takes `--transport http|sse`.
@@ -352,9 +286,10 @@ pub enum Dialect {
     /// `--type` — there is no `--transport` alias — and the command is a plain
     /// positional, not a `--`-separated one.
     DroidType,
-    /// `mcp add --transport stdio --scope global <name> <binary>` (IBM Bob).
+    /// `mcp add --transport stdio --scope global <name> -- <binary>` (IBM Bob).
     /// `-t/--transport` defaults to stdio and `-s/--scope` defaults to
-    /// *workspace*, so a user-level registration must pass both explicitly.
+    /// *workspace*, so a user-level registration must pass both explicitly and
+    /// separate the command with `--`.
     BobTransportScope,
     /// `mcp add -s user <name> <binary>` (Gemini CLI).
     ///

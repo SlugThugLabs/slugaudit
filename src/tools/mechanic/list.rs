@@ -6,10 +6,10 @@
 //! alter the stored listing.
 
 use super::{
-    MechanicAction, MechanicListing, MechanicRequest, MechanicResponse, MechanicSource,
-    catalog as mechanic_catalog,
+    MechanicAction, MechanicListing, MechanicRequest, MechanicResponse, catalog as mechanic_catalog,
 };
 use crate::progress::ProgressSink;
+use crate::project::MAX_MECHANIC_WEIGHT;
 use crate::store::{Cell, Materialize, ResultStoreError, StoredRow};
 use crate::sync::SourceSyncManager;
 use crate::tools::context::internal_error;
@@ -20,40 +20,18 @@ use rmcp::ErrorData;
 
 const TOOL: &str = "mechanic";
 
-impl MechanicSource {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Session => "session",
-            Self::Builtin => "builtin",
-        }
-    }
-
-    fn parse(name: &str) -> Option<Self> {
-        [Self::Session, Self::Builtin]
-            .into_iter()
-            .find(|source| source.as_str() == name)
-    }
-}
-
-fn optional_text(value: Option<&str>) -> Cell {
-    match value {
-        Some(text) => Cell::Text(text.to_owned()),
-        None => Cell::Null,
-    }
-}
-
 impl Materialize for MechanicListing {
     fn columns() -> &'static [&'static str] {
-        &["id", "source", "note", "language", "query"]
+        &["id", "language", "weight", "query", "note"]
     }
 
     fn to_values(&self) -> Vec<Cell> {
         vec![
             Cell::Text(self.id.clone()),
-            Cell::Text(self.source.as_str().to_owned()),
-            optional_text(self.note.as_deref()),
-            optional_text(self.language.as_deref()),
-            optional_text(self.query.as_deref()),
+            Cell::Text(self.language.clone()),
+            Cell::Int(i64::from(self.weight)),
+            Cell::Text(self.query.clone()),
+            Cell::Text(self.note.clone()),
         ]
     }
 
@@ -61,20 +39,29 @@ impl Materialize for MechanicListing {
         const LAYOUT: ResultStoreError = ResultStoreError::Invalid {
             reason: "mechanic listing row layout",
         };
-        let text = |cell: &Cell| match cell {
-            Cell::Null => Ok(None),
-            Cell::Text(text) => Ok(Some(text.clone())),
-            _ => Err(LAYOUT),
-        };
-        let [Cell::Text(id), Cell::Text(source), note, language, query] = values else {
+        let [
+            Cell::Text(id),
+            Cell::Text(language),
+            Cell::Int(weight),
+            Cell::Text(query),
+            Cell::Text(note),
+        ] = values
+        else {
             return Err(LAYOUT);
         };
+        let weight = u32::try_from(*weight).map_err(|_| LAYOUT).and_then(|w| {
+            if (1..=MAX_MECHANIC_WEIGHT).contains(&w) {
+                Ok(w)
+            } else {
+                Err(LAYOUT)
+            }
+        })?;
         Ok(Self {
             id: id.clone(),
-            source: MechanicSource::parse(source).ok_or(LAYOUT)?,
-            note: text(note)?,
-            language: text(language)?,
-            query: text(query)?,
+            language: language.clone(),
+            weight,
+            query: query.clone(),
+            note: note.clone(),
         })
     }
 }
@@ -155,7 +142,6 @@ fn respond(served: ServedRows<MechanicListing, ()>) -> MechanicResponse {
     MechanicResponse {
         action: MechanicAction::List,
         id: None,
-        source: None,
         mechanics,
         first_count: None,
         page: Some(page),

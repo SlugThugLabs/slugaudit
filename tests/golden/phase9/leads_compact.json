@@ -9,115 +9,59 @@
   "response": {
     "page": {
       "returned": 8,
-      "total": 18,
+      "total": 15,
       "complete": false,
-      "cursor": "v1.49b52f25-8ae4-41c3-b4ab-435e742718db.c23b674c-8b37-4163-ba28-725fa22ebfc0.8",
+      "cursor": "v1.d3ccc999-63f6-4054-a37e-affddbcaa96e.6b192adb-7078-49fc-a221-2c925f34559c.8",
       "completeness": "complete",
       "page_bytes": 65536,
-      "bytes_used": 442,
+      "bytes_used": 448,
       "limited_by": "limit",
       "revision_id": "<REVISION_ID>"
     },
     "mechanic_counts": [
       {
         "mechanic": "unwrap_calls",
-        "source": "builtin",
-        "note": null,
+        "weight": 1,
         "count": 0,
+        "score": 0,
         "files": 0,
         "covers": [
           "rust"
-        ]
-      },
-      {
-        "mechanic": "expect_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 3,
-        "files": 3,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "panic_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "todo_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "assert_calls",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
-      },
-      {
-        "mechanic": "diagnostics",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
+        ],
+        "note": "unwrap calls"
       },
       {
         "mechanic": "comment_markers",
-        "source": "builtin",
-        "note": null,
+        "weight": 1,
         "count": 15,
+        "score": 15,
         "files": 3,
         "covers": [
           "rust"
-        ]
+        ],
+        "note": "TODO/FIXME comments"
+      }
+    ],
+    "ranked_files": [
+      {
+        "file": "mod0.rs",
+        "score": 5,
+        "hits": 5
       },
       {
-        "mechanic": "credential_files",
-        "source": "builtin",
-        "note": null,
-        "count": 0,
-        "files": 0,
-        "covers": [
-          "rust"
-        ]
+        "file": "mod1.rs",
+        "score": 5,
+        "hits": 5
+      },
+      {
+        "file": "mod2.rs",
+        "score": 5,
+        "hits": 5
       }
     ],
     "notices": [],
     "files_not_parsed": 0,
     "rows": [
-      {
-        "mechanic": "expect_calls",
-        "file": "mod0.rs",
-        "line": 10
-      },
-      {
-        "mechanic": "expect_calls",
-        "file": "mod1.rs",
-        "line": 10
-      },
-      {
-        "mechanic": "expect_calls",
-        "file": "mod2.rs",
-        "line": 10
-      },
       {
         "mechanic": "comment_markers",
         "file": "mod0.rs",
@@ -142,22 +86,33 @@
         "mechanic": "comment_markers",
         "file": "mod0.rs",
         "line": 9
+      },
+      {
+        "mechanic": "comment_markers",
+        "file": "mod1.rs",
+        "line": 1
+      },
+      {
+        "mechanic": "comment_markers",
+        "file": "mod1.rs",
+        "line": 3
+      },
+      {
+        "mechanic": "comment_markers",
+        "file": "mod1.rs",
+        "line": 5
       }
     ],
     "files_total": 3,
-    "files_covered": 3,
+    "files_covered": 2,
     "page_file_counts": [
       {
         "file": "mod0.rs",
-        "count": 6
+        "count": 5
       },
       {
         "file": "mod1.rs",
-        "count": 1
-      },
-      {
-        "file": "mod2.rs",
-        "count": 1
+        "count": 3
       }
     ],
     "oversized_row": false

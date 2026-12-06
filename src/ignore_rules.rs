@@ -104,7 +104,7 @@ pub(crate) fn indexable_walker(root: &Path) -> ignore::Walk {
                     // (not pruned) so discovery sees it, and discovery records
                     // the same `strip_prefix` failure in its `skipped` list.
                     tracing::warn!(
-                        path = %crate::util::redacted_path(entry.path()),
+                        path = %entry.path().display(),
                         error = %error,
                         "walk entry is outside the project root; not pruning it",
                     );

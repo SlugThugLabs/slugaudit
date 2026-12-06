@@ -35,6 +35,7 @@ fn load_reuses_precompiled_query_arc_and_scopes_by_project_root() -> TestResult 
     let entry = MechanicEntry {
         id: "rust_fn".to_owned(),
         language: "rust".to_owned(),
+        weight: 1,
         query: "(function_item name: (identifier) @name)".to_owned(),
         note: "functions".to_owned(),
     };

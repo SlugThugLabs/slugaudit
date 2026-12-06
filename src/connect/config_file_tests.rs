@@ -272,7 +272,7 @@ fn a_non_utf8_binary_path_is_not_rendered_lossily_in_guidance() -> TestResult {
     use std::os::unix::ffi::OsStringExt as _;
     let binary = PathBuf::from(OsString::from_vec(b"/bin/slug\xffaudit".to_vec()));
 
-    for id in ["goose", "cursor"] {
+    for id in ["cursor", "amp"] {
         let agent = find_agent(id).check(id)?;
 
         let text = super::super::guidance::refusal(&agent, &binary, None).to_string();

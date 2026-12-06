@@ -9,7 +9,7 @@
 use crate::server::SlugAuditServer;
 use crate::tools;
 use rmcp::handler::server::wrapper::{Json, Parameters};
-use rmcp::model::RequestMetaObject;
+use rmcp::model::{CallToolResult, ContentBlock, RequestMetaObject};
 use rmcp::{ErrorData, Peer, RoleServer, tool, tool_router};
 use std::sync::Arc;
 
@@ -38,6 +38,13 @@ fn eager_tool_meta() -> rmcp::model::MetaObject {
         serde_json::Value::Bool(true),
     );
     meta
+}
+
+fn json_text_result<T: serde::Serialize>(response: &T) -> Result<CallToolResult, ErrorData> {
+    let text = serde_json::to_string(response).map_err(|error| {
+        ErrorData::internal_error(format!("failed to serialize tool response: {error}"), None)
+    })?;
+    Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
 }
 
 macro_rules! register_tools {
@@ -74,8 +81,8 @@ macro_rules! register_tools {
                     meta: RequestMetaObject,
                     peer: Peer<RoleServer>,
                     request: Parameters<$req>,
-                ) -> Result<Json<$resp>, ErrorData> {
-                    register_tools!(
+                ) -> Result<CallToolResult, ErrorData> {
+                    let Json(response) = register_tools!(
                         @call self,
                         $fn_name,
                         meta,
@@ -84,7 +91,8 @@ macro_rules! register_tools {
                             tools::$fn_name(&request, sink.as_ref(), &manager)
                         },
                         $dispatch
-                    )
+                    )?;
+                    json_text_result(&response)
                 }
             )*
         }
@@ -96,72 +104,29 @@ register_tools! {
         title = "Project snapshot",
         read_only = true,
         destructive = false,
-        description = "Automatic project snapshot: file/language counts, parser failures, evidence-kind counts, open findings, and inbound/outbound dependency-edge counts. Use this first to understand the project's shape, then query for specifics. No score, no risk leads. `notices` flags untested languages (only Rust is tested); `languages[].tested` says which.",
+        description = "SlugAudit indexes this repo into SQLite (files, AST symbols/calls/imports/comments, dependency edges), re-synced from disk before every call — query it instead of reading files one by one. Start here (`project_control` `on` first if not enabled), define weighted signals with `mechanic` `add`, inspect hotspots in `leads`, drill in with `query`/`structure`, and record reviewed conclusions with `finding`. Returns file/language counts, parser failures, evidence/edge counts, open findings, and `notices` (only Rust is tested). Recipes & schema: `slugaudit://queries/README.md`, `slugaudit://schema.sql`.",
     },
     leads(tools::LeadsRequest => tools::LeadsResponse) via dispatch {
-        title = "Mechanical leads",
+        title = "Weighted mechanical leads",
         read_only = true,
         destructive = false,
-        description = "Want somewhere to start? Mechanical facts extracted from the index — \
-         call sites by callee name (unwrap, expect, panic, todo, unimplemented, assert), \
-         diagnostics, TODO/FIXME/HACK comment markers, and credential-shaped files. Nothing here \
-         is judged, ranked, scored, or ordered by importance: every item is a fact, and deciding \
-         which of them matter is entirely your call. On the first `leads` call for a project in \
-         this session (unless `mechanic` `action: add` already ran), `leads` returns a setup \
-         `overview` explaining how to register your own mechanics, with `mechanic_counts: []` and \
-         `rows: []`; subsequent `leads` calls return counts and rows. Calling with ONLY `path` \
-         (omitting both `mechanic` and `mode`, or leaving `mode` at default `full`) returns counts \
-         only (`mechanic_counts` with row `count`, distinct `files`, and `covers` — the languages \
-         that count read; a language missing there is unchecked, not absent) with `rows: []` — \
-         no rows are dumped. Pass one `mechanic` id to get `file`/`line`/`detail` rows for that \
-         mechanic, or pass `mode: compact` (without `mechanic`, or with one) to enumerate \
-         `mechanic`/`file`/`line` triples without `detail` text up to `page_bytes`. Narrow \
-         counts and rows with `pattern`: without `*` or `?` it is a substring match (e.g. \
-         `\"src/\"` matches nested subdirectories recursively); with `*` or `?` and `/` it is a \
-         segment-aware path GLOB (`\"src/*\"` matches only direct children of `src/`, while \
-         `\"src/**\"` or `\"src/**/*.rs\"` matches recursively; without `/`, `*` crosses `/`, e.g. \
-         `\"*.rs\"`). Every response carries the shared `page` (`returned`, `total`, `complete`, \
-         `cursor`, `page_bytes`, `bytes_used`, `limited_by`, `revision_id`) plus the file \
-         denominators `files_total`/`files_covered`; there is no row cap, so a page is cut only \
-         by your `limit` (omit it for everything that fits) and by `page_bytes` (64 KiB by \
-         default; `page_bytes` raises it up to the server ceiling). To page, call again with \
-         only `page.cursor`: the pages are one stored answer from the first call, so edits made \
-         meanwhile never skip or repeat rows. `notices` names any untested language the counts \
-         cover (only Rust is tested).",
+        description = "Counts, weighted hotspot `ranked_files`, and paged rows from the session mechanics you registered with `mechanic` `add` (zero preset leads or canned scores; calling while none are registered returns setup instructions). Calling with ONLY `path` returns `mechanic_counts` (`count`, `weight`, `score`, `files`, `covers`, `note`) and `ranked_files` with `rows: []` — no rows dumped. Pass one `mechanic` id for `file`/`line`/`detail` rows, or `mode: compact` for `mechanic`/`file`/`line` triples. `sort` orders rows by `score` (default, hottest files first) or `path`. `pattern` narrows by substring (`\"src/\"` recursive) or segment GLOB (`\"src/*\"` direct, `\"src/**\"` recursive). Page with `page.cursor`; recipes: `slugaudit://queries/README.md`.",
     },
     mechanic(tools::MechanicRequest => tools::MechanicResponse) via dispatch {
         title = "Register auditor mechanics",
         read_only = false,
         destructive = false,
-        description = "Register, remove, or list your own mechanics. The built-in `leads` \
-         mechanics are counting primitives, not a checklist: what counts as a signal in this \
-         codebase is your decision, and this is where you record it. `action: add` takes `id` \
-         (a-z, 0-9, _; never a built-in's or an existing entry's id), `language`, `query` (a \
-         Tree-sitter S-expression with exactly one capture; each distinct captured node is one \
-         row) and `note` (what it counts, in your words); a query that does not compile or whose \
-         trial scan ends `partial` is refused. It returns `first_count`: the `leads` response \
-         for that id (counts with `covers`, the first page of rows, `page`, `files_total`, \
-         `files_covered`, `files_not_parsed`). By default `first_count` returns up to `page_bytes` \
-         of matching rows; pass `limit: 0` for counts-only in `mechanic_counts` (`rows: []`, no \
-         cursor), or a small `limit` (e.g. `5` or `10`) to sample rows without dumping a full \
-         page. Entries are scoped to the project and live until this server exits or \
-         `project_control` `off` runs. `leads` and `report` list every entry with `source` \
-         (`session`, `builtin`) and its note, session first. `action: remove` deletes a \
-         registered entry by `id`; built-ins can never be removed or overridden. `action: list` \
-         returns every session and built-in mechanic, paged by cursor.",
+        description = "Register, remove, or list your own weighted Tree-sitter signals for `leads` (zero preset leads). `action: add` takes `id` (`a-z`, `0-9`, `_`), `language` (exact lowercase index name), `query` (Tree-sitter S-expression with exactly one capture), `note`, and optional `weight` (`1..=1000`, default `1`); returns `first_count` (`limit: 0` for counts-only `rows: []`, or small `limit` to sample). Session-scoped until server exit or `project_control` `off`. `action: remove` deletes `id`; `action: list` pages registered mechanics.",
     },
     query(tools::QueryRequest => tools::QueryResponse) via dispatch {
         title = "Read-only SQL query",
         read_only = true,
         destructive = false,
-        description = "Query the indexed codebase with read-only SQL. Key tables: \
-         files (id, path, language, byte_len, content — full text of every indexed file including non-code files), \
-         evidence (id, file_id, kind, start_line, end_line [1-based, inclusive], payload; kind is one of Structure, Import, Export, Comment, Docstring, Symbol, Diagnostic, Call), \
+        description = "Query the indexed codebase with read-only SQL (`SELECT`/`WITH`). Key tables: \
+         files (id, path, language, byte_len, content), \
+         evidence (id, file_id, kind, start_line, end_line [1-based, inclusive], payload; kind is Structure, Import, Export, Comment, Docstring, Symbol, Diagnostic, Call), \
          dependency_edges (from_file_id, to_file_id, raw_import_text, resolution_kind, confidence, syntax_unmodeled). \
-         To inspect code or file content directly from the DB without filesystem reads, query `files.content` (e.g. `SELECT content FROM files WHERE path = 'src/main.rs'`); `line_count(text)` and `line_range(text, start, end)` read a file by 1-based lines, and an oversized first row is clipped with a `substr` continuation in `clipped_cells`. \
-         To link evidence to file paths, always JOIN: `SELECT f.path, e.start_line FROM evidence e JOIN files f ON e.file_id = f.id WHERE e.kind = 'Symbol' AND json_extract(e.payload, '$.name') = 'configure'`. \
-         Schema discovery: `SELECT name FROM sqlite_master WHERE type='table'`. \
-         A statement SQLite cannot compile or run fails with code `sql_error`.",
+         Read files via `files.content`, `line_count(text)`, or `line_range(text, start, end)`. JOIN `evidence` to `files` on `file_id` and read `payload` with `json_extract`. Schema & payload keys: `slugaudit://schema.sql`, `slugaudit://queries/evidence_payload_keys.md`, `slugaudit://queries/README.md`.",
     },
     structure(tools::StructureRequest => tools::StructureResponse) via dispatch {
         title = "AST structure query",
@@ -213,20 +178,7 @@ register_tools! {
         title = "Enable or disable a project",
         read_only = false,
         destructive = true,
-        description = "Enable or disable SlugAudit for a project. Pass `action` = `\"on\"` to enable \
-         a project (creates the directory `.planning/slugaudit/`, which is the on switch, builds the database and \
-         runs the initial import), or `\"off\"` to disable it (deletes the whole `.planning/slugaudit/` \
-         directory, then `.planning` if it is empty). A project is on only while that \
-         directory exists; if its database is missing or broken, the next tool call rebuilds it. On `\"on\"` the \
-         runtime directory `.planning/slugaudit/` is also appended to the project-root `.gitignore` \
-         unless a rule that already ignores it is present; the response's `gitignore` field reports \
-         `added`, `already_ignored`, or `not_written` plus the file's path. `\"off\"` never edits \
-         `.gitignore`. Supply `path` to \
-         target a specific project root; defaults to the current directory. If the project was \
-         moved, copied, or re-extracted elsewhere (e.g. unzipped fresh from an archive), a stale \
-         `.planning/slugaudit/project.db` is discarded and rebuilt from source automatically — the \
-         agent does not need to delete it or re-enable manually. `profile` (`lean`, `audit` or \
-         `adaptive`) sets the resource profile for this session only; it is not saved.",
+        description = "Enable (`\"action\": \"on\"`) or disable (`\"off\"`) SlugAudit for a project root (creates/deletes `.planning/slugaudit/` and updates `.gitignore` on `on`). Call `report` after enabling. Optional session `profile` (`lean`, `audit`, `adaptive`).",
     },
     health(tools::HealthRequest => tools::HealthResponse) via dispatch_health {
         title = "Operational health",

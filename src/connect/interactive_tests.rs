@@ -70,53 +70,6 @@ fn interactive_disconnect_removes_selected_json_connection() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn interactive_disconnect_reports_manual_removal_for_goose_and_crush_without_nothing_to_disconnect()
--> TestResult {
-    let _guard = crate::util::TEST_ENV_LOCK.lock().check("env lock")?;
-    let empty_bin = tempfile::tempdir().check("empty bin")?;
-    let home = tempfile::tempdir().check("temp home")?;
-
-    let goose_cfg = home.path().join(".config/goose/config.yaml");
-    fs::create_dir_all(goose_cfg.parent().check("parent")?).check("mkdir goose")?;
-    fs::write(
-        &goose_cfg,
-        "extensions:\n  slugaudit:\n    type: stdio\n    cmd: /bin/slugaudit\n",
-    )
-    .check("write goose config")?;
-
-    let crush_cfg = home.path().join(".config/crush/crushrc");
-    fs::create_dir_all(crush_cfg.parent().check("parent")?).check("mkdir crush")?;
-    fs::write(&crush_cfg, "mcp add slugaudit --command /bin/slugaudit\n").check("write crushrc")?;
-
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-
-    temp_env::with_var("PATH", Some(empty_bin.path().as_os_str()), || {
-        disconnect_interactive_with(Some(home.path()), &mut out, &mut err, &mut || Ok(None))
-    })
-    .check("manual-only disconnect reports instructions cleanly")?;
-
-    let stdout = String::from_utf8(out).check("utf-8 stdout")?;
-    ensure(
-        stdout.contains("Goose CLI is configured manually")
-            && stdout.contains(&goose_cfg.display().to_string()),
-        format!("reports manual removal instructions for goose: {stdout}"),
-    )?;
-    ensure(
-        stdout.contains("Crush is configured manually")
-            && stdout.contains(&crush_cfg.display().to_string()),
-        format!("reports manual removal instructions for crush: {stdout}"),
-    )?;
-    ensure(
-        !stdout.contains("Nothing to disconnect.")
-            && !stdout.contains("No active SlugAudit connections found.")
-            && !stdout.contains("Choose an agent to disconnect"),
-        format!("manual-only agents must not be offered as auto-disconnectable: {stdout}"),
-    )?;
-    Ok(())
-}
-
 #[cfg(unix)]
 #[test]
 fn interactive_disconnect_surfaces_installed_unverified_cli_agents_and_skips_debian_q() -> TestResult
@@ -125,18 +78,18 @@ fn interactive_disconnect_surfaces_installed_unverified_cli_agents_and_skips_deb
     let _guard = crate::util::TEST_ENV_LOCK.lock().check("env lock")?;
     let bin_dir = tempfile::tempdir().check("bin dir")?;
     let home = tempfile::tempdir().check("temp home")?;
-    let argv_log = home.path().join("agy-argv.log");
+    let argv_log = home.path().join("amp-argv.log");
 
-    let agy_script = bin_dir.path().join("agy");
+    let amp_script = bin_dir.path().join("amp");
     fs::write(
-        &agy_script,
+        &amp_script,
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexit 0\n",
             argv_log.display()
         ),
     )
-    .check("write fake agy")?;
-    fs::set_permissions(&agy_script, fs::Permissions::from_mode(0o755)).check("chmod agy")?;
+    .check("write fake amp")?;
+    fs::set_permissions(&amp_script, fs::Permissions::from_mode(0o755)).check("chmod amp")?;
 
     // Plant a Debian-style `python3-q-text-as-data` script at `q`: it must NOT
     // appear as Amazon Q Developer in the disconnect picker.
@@ -157,21 +110,21 @@ fn interactive_disconnect_surfaces_installed_unverified_cli_agents_and_skips_deb
             Ok(answers.next().flatten())
         })
     })
-    .check("interactive agy disconnect succeeds")?;
+    .check("interactive amp disconnect succeeds")?;
 
     let stdout = String::from_utf8(out).check("utf-8 stdout")?;
     ensure(
-        stdout.contains("1) Antigravity (agy) [CLI installed]") && stdout.contains("Done."),
-        format!("lists installed CLI-managed agy candidate and disconnects: {stdout}"),
+        stdout.contains("1) Amp Agent [CLI installed]") && stdout.contains("Done."),
+        format!("lists installed CLI-managed amp candidate and disconnects: {stdout}"),
     )?;
     ensure(
         !stdout.contains("Amazon Q Developer"),
         format!("Debian text-query `q` must not appear as Amazon Q Developer: {stdout}"),
     )?;
     ensure_eq(
-        &fs::read_to_string(&argv_log).check("read agy log")?,
+        &fs::read_to_string(&argv_log).check("read amp log")?,
         &"mcp remove slugaudit\n",
-        "selecting agy runs `agy mcp remove slugaudit`",
+        "selecting amp runs `amp mcp remove slugaudit`",
     )?;
     Ok(())
 }

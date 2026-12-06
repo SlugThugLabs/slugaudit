@@ -50,7 +50,7 @@ where
         store_limits,
         &opened_store,
         spec.tool,
-        crate::util::redacted_path(root),
+        root.display().to_string(),
         synced.revision_id.clone(),
     );
     let mut target = SinkTarget::new(&store_session, &spec.columns, spec.page_bytes)?;

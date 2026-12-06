@@ -1,13 +1,17 @@
 //! `mechanic add` and `mechanic remove`: registration rules, trial-scan
 //! completeness gate, and per-project session-list updates.
 
-use super::catalog::{self as mechanic_catalog, Catalog, Registered, is_builtin};
-use super::{MechanicRequest, MechanicSource};
+use super::MechanicRequest;
+use super::catalog::{self as mechanic_catalog, Catalog, Registered};
 use crate::error_codes::{ErrorCode, invalid_params_with_code};
 use crate::progress::ProgressSink;
-use crate::project::{CompiledMechanic, MAX_SESSION_MECHANICS, MechanicEntry};
+use crate::project::{
+    CompiledMechanic, DEFAULT_MECHANIC_WEIGHT, MAX_SESSION_MECHANICS, MechanicEntry,
+};
 use crate::sync;
-use crate::tools::leads::{LeadMode, LeadsRequest, LeadsResponse, trial_leads_with_catalog};
+use crate::tools::leads::{
+    LeadMode, LeadSort, LeadsRequest, LeadsResponse, trial_leads_with_catalog,
+};
 use crate::tools::page::{Completeness, PageLimit};
 use rmcp::ErrorData;
 use std::path::Path;
@@ -29,15 +33,9 @@ fn refused(reason: impl std::fmt::Display) -> ErrorData {
     )
 }
 
-/// Refuses `id` when it is a built-in's or already registered for this
-/// project's session, or when the project's session list is full.
+/// Refuses `id` when it is already registered for this project's session,
+/// or when the project's session list is full.
 fn check_free(session: &[CompiledMechanic], id: &str) -> Result<(), ErrorData> {
-    if is_builtin(id) {
-        return Err(refused(format!(
-            "`{id}` is a built-in mechanic's id; a registered mechanic can never remove, rename \
-             or override a built-in"
-        )));
-    }
     if session.iter().any(|compiled| compiled.entry.id == id) {
         return Err(refused(format!(
             "`{id}` is already registered for this session"
@@ -61,10 +59,11 @@ pub(super) fn add(
     limits: &crate::model::ResourceLimits,
     sink: &dyn ProgressSink,
     manager: &sync::SourceSyncManager,
-) -> Result<(String, MechanicSource, LeadsResponse), ErrorData> {
+) -> Result<(String, LeadsResponse), ErrorData> {
     let entry = MechanicEntry {
         id: required(request.id.as_ref(), "id", "add")?,
         language: required(request.language.as_ref(), "language", "add")?,
+        weight: request.weight.map_or(DEFAULT_MECHANIC_WEIGHT, |w| w),
         query: required(request.query.as_ref(), "query", "add")?,
         note: required(request.note.as_ref(), "note", "add")?,
     };
@@ -80,6 +79,7 @@ pub(super) fn add(
         limit: request.limit,
         cursor: None,
         mode: LeadMode::Full,
+        sort: LeadSort::default(),
         page_bytes: request.page_bytes,
         legacy_paging: crate::tools::LegacyPaging::default(),
     };
@@ -109,7 +109,7 @@ pub(super) fn add(
     }
     let id = entry.id.clone();
     commit_entry(manager, project_root, entry, compiled)?;
-    Ok((id, MechanicSource::Session, first_count))
+    Ok((id, first_count))
 }
 
 fn ensure_project_enabled(project_root: &Path) -> Result<(), ErrorData> {
@@ -138,36 +138,23 @@ pub(super) fn commit_entry(
             entries.push(CompiledMechanic { entry, compiled });
             Ok::<(), ErrorData>(())
         })??;
-    manager
-        .session_mechanics()
-        .mark_leads_overview_delivered(project_root)?;
     Ok(())
 }
 
 /// Places a candidate where it will be listed: after the session entries.
 fn insert_candidate(catalog: &mut Catalog, entry: MechanicEntry, query: Arc<tree_sitter::Query>) {
-    catalog.custom.push(Registered {
-        entry,
-        source: MechanicSource::Session,
-        query,
-    });
+    catalog.custom.push(Registered { entry, query });
 }
 
-/// Removes the session entry `id` for `project_root`. A built-in is refused.
+/// Removes the session entry `id` for `project_root`.
 pub(super) fn remove(
     request: &MechanicRequest,
     path: &str,
     project_root: &Path,
     sink: &dyn ProgressSink,
     manager: &sync::SourceSyncManager,
-) -> Result<(String, MechanicSource), ErrorData> {
+) -> Result<String, ErrorData> {
     let id = required(request.id.as_ref(), "id", "remove")?;
-    if is_builtin(&id) {
-        return Err(invalid_params_with_code(
-            format!("`{id}` is a built-in mechanic; built-ins can never be removed"),
-            ErrorCode::InvalidInput,
-        ));
-    }
     crate::tools::context::ensure_synced(path, sink, manager)?;
     let unknown = || {
         invalid_params_with_code(
@@ -185,5 +172,5 @@ pub(super) fn remove(
             entries.remove(position);
             Ok::<(), ErrorData>(())
         })??;
-    Ok((id, MechanicSource::Session))
+    Ok(id)
 }

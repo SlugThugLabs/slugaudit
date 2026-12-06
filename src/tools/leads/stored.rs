@@ -3,7 +3,7 @@
 
 use crate::store::{Cell, Materialize, ResultStoreError};
 use crate::tools::context::internal_error;
-use crate::tools::leads::{CompactLeadRow, LeadRow, MechanicCount};
+use crate::tools::leads::{CompactLeadRow, LeadRow, MechanicCount, RankedFile};
 use crate::tools::paginate::RowSink;
 use crate::util::serialized_len;
 use rmcp::ErrorData;
@@ -138,6 +138,7 @@ impl Materialize for StoredLead {
 #[derive(Serialize, Deserialize)]
 pub(super) struct Extras {
     pub(super) counts: Vec<MechanicCount>,
+    pub(super) ranked_files: Vec<RankedFile>,
     pub(super) notices: Vec<String>,
     pub(super) files_not_parsed: i64,
     /// Distinct files across every stored row; `0` for a counts-only call.

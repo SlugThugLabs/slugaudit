@@ -23,7 +23,7 @@ fn on_action_reports_the_gitignore_rule_it_added() -> TestResult {
         .path()
         .canonicalize()
         .check("tempdir canonicalizes")?
-        .join(".gitignore");
+        .join(".planning/slugaudit/.gitignore");
     ensure_eq(
         &report.status,
         &GitignoreStatus::Added,
@@ -36,13 +36,16 @@ fn on_action_reports_the_gitignore_rule_it_added() -> TestResult {
     )?;
     ensure(
         report.error.is_none(),
-        "a successful append carries no error",
+        "a successful write carries no error",
+    )?;
+    ensure_eq(
+        &fs::read_to_string(&expected).check("read .gitignore")?,
+        &"*\n",
+        "the rule is on disk",
     )?;
     ensure(
-        fs::read_to_string(&expected)
-            .check("read .gitignore")?
-            .contains(".planning/slugaudit/"),
-        "the rule is on disk",
+        !project.path().join(".gitignore").exists(),
+        "root .gitignore is never created",
     )?;
     Ok(())
 }
@@ -51,9 +54,12 @@ fn on_action_reports_the_gitignore_rule_it_added() -> TestResult {
 fn on_action_reports_an_already_ignored_project_without_duplicating_the_rule() -> TestResult {
     let (project, path) = temp_project_with_source()?;
     let manager = sync::SourceSyncManager::new();
-    let gitignore = project.path().join(".gitignore");
-    let original = b"/target\n/.planning/slugaudit/\n";
-    fs::write(&gitignore, original).check("write .gitignore")?;
+    let root_gitignore = project.path().join(".gitignore");
+    let original = b"/target\n";
+    fs::write(&root_gitignore, original).check("write root .gitignore")?;
+    let activation_gitignore = activation_dir(&project).join(".gitignore");
+    fs::create_dir_all(activation_gitignore.parent().check("parent")?).check("mkdir")?;
+    fs::write(&activation_gitignore, b"*\n").check("seed activation .gitignore")?;
 
     let response = project_control(
         &on_request(&path),
@@ -78,9 +84,14 @@ fn on_action_reports_an_already_ignored_project_without_duplicating_the_rule() -
     )?;
     response.0.import.as_ref().check("the import still ran")?;
     ensure_eq(
-        &fs::read(&gitignore).check("read .gitignore")?,
+        &fs::read(&root_gitignore).check("read root .gitignore")?,
         &original.to_vec(),
-        "an already-ignored project's file stays byte-identical",
+        "root .gitignore stays byte-identical",
+    )?;
+    ensure_eq(
+        &fs::read(&activation_gitignore).check("read activation .gitignore")?,
+        &b"*\n".to_vec(),
+        "activation .gitignore stays byte-identical",
     )?;
     Ok(())
 }
@@ -89,7 +100,8 @@ fn on_action_reports_an_already_ignored_project_without_duplicating_the_rule() -
 fn on_action_enables_the_project_even_when_the_gitignore_cannot_be_written() -> TestResult {
     let (project, path) = temp_project_with_source()?;
     let manager = sync::SourceSyncManager::new();
-    fs::create_dir(project.path().join(".gitignore")).check("block the ignore file")?;
+    fs::create_dir_all(activation_dir(&project).join(".gitignore"))
+        .check("block the ignore file")?;
 
     let response = project_control(
         &on_request(&path),
@@ -124,13 +136,14 @@ fn on_action_enables_the_project_even_when_the_gitignore_cannot_be_written() -> 
 fn off_action_does_not_touch_the_gitignore() -> TestResult {
     let (project, path) = temp_project_with_source()?;
     let manager = sync::SourceSyncManager::new();
+    let gitignore = project.path().join(".gitignore");
+    fs::write(&gitignore, b"/target\n").check("write root .gitignore")?;
     project_control(
         &on_request(&path),
         &crate::progress::NoopProgressSink,
         &manager,
     )
     .check("enable")?;
-    let gitignore = project.path().join(".gitignore");
     let after_enable = fs::read(&gitignore).check("read .gitignore")?;
 
     let response = project_control(

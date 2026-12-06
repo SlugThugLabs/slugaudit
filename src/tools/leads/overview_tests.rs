@@ -36,6 +36,7 @@ fn add_rust_fn_mechanic(
             legacy_paging: LegacyPaging::default(),
             id: Some("fn_items".to_owned()),
             language: Some("rust".to_owned()),
+            weight: None,
             query: Some(query.to_owned()),
             note: Some("rust functions".to_owned()),
             limit: Some(0),
@@ -96,25 +97,38 @@ fn first_leads_call_without_mechanic_add_returns_overview_and_next_call_returns_
     )?;
 
     let second = call_leads(&manager, request(project.path(), None))
-        .check("second leads call returns counts")?;
-    ensure_eq(&second.overview, &None, "second leads call omits overview")?;
+        .check("second empty leads call still returns overview")?;
     ensure(
-        !second.mechanic_counts.is_empty(),
-        "second leads call returns built-in mechanic_counts",
+        second.overview.is_some() && second.mechanic_counts.is_empty(),
+        "empty session repeats setup overview",
     )?;
-    let rows = call_leads(&manager, request(project.path(), Some("unwrap_calls")))
+
+    add_rust_fn_mechanic(
+        &manager,
+        project.path(),
+        "(function_item name: (identifier) @name)",
+    )
+    .check("register rust fn mechanic")?;
+
+    let after_add = call_leads(&manager, request(project.path(), None))
+        .check("leads after mechanic add returns counts")?;
+    ensure_eq(&after_add.overview, &None, "leads after add omits overview")?;
+    ensure(
+        !after_add.mechanic_counts.is_empty(),
+        "leads after add returns mechanic_counts",
+    )?;
+    let rows = call_leads(&manager, request(project.path(), Some("fn_items")))
         .check("subsequent mechanic row query succeeds")?;
     ensure_eq(&rows.overview, &None, "subsequent row query omits overview")?;
-    ensure_eq(
-        &full_rows(&rows)?.len(),
-        &1,
+    ensure(
+        !full_rows(&rows)?.is_empty(),
         "subsequent row query returns rows",
     )?;
     Ok(())
 }
 
 #[test]
-fn mechanic_add_before_leads_skips_overview_even_if_removed_before_leads() -> TestResult {
+fn removing_last_mechanic_restores_overview_while_other_projects_keep_counts() -> TestResult {
     let project_a = rust_fixture()?;
     let project_b = rust_fixture()?;
     let manager = sync::SourceSyncManager::default();
@@ -145,6 +159,7 @@ fn mechanic_add_before_leads_skips_overview_even_if_removed_before_leads() -> Te
             legacy_paging: LegacyPaging::default(),
             id: Some("fn_items".to_owned()),
             language: None,
+            weight: None,
             query: None,
             note: None,
             limit: None,
@@ -157,14 +172,13 @@ fn mechanic_add_before_leads_skips_overview_even_if_removed_before_leads() -> Te
 
     let leads_b = call_leads(&manager, request(project_b.path(), None))
         .check("leads after add+remove on project B")?;
-    ensure_eq(
-        &leads_b.overview,
-        &None,
-        "leads after add+remove still skips overview",
+    ensure(
+        leads_b.overview.is_some(),
+        "removing the last mechanic restores setup overview",
     )?;
     ensure(
-        !leads_b.mechanic_counts.is_empty(),
-        "leads after add+remove returns built-in counts",
+        leads_b.mechanic_counts.is_empty(),
+        "leads after removing all mechanics returns empty mechanic_counts",
     )?;
     Ok(())
 }
@@ -214,10 +228,6 @@ fn invalid_or_inactive_first_leads_call_does_not_consume_overview() -> TestResul
     call_leads(&manager, zero_bytes)
         .err()
         .check("page_bytes 0 is refused")?;
-
-    call_leads(&manager, request(inactive.path(), Some("no_such_mechanic")))
-        .err()
-        .check("unknown mechanic is refused")?;
 
     let valid = call_leads(&manager, request(inactive.path(), None))
         .check("first valid leads call succeeds")?;

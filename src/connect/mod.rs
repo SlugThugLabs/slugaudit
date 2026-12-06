@@ -6,6 +6,7 @@ mod cli;
 mod config_atomic;
 mod config_file;
 mod config_probe;
+mod disconnect;
 mod error;
 mod exec;
 mod guidance;
@@ -17,8 +18,9 @@ pub(crate) mod run;
 pub use agent_probe::{Detection, ProbeFailure, detected_agents};
 pub use agents::{AGENTS, find_agent};
 pub use config_file::has_slugaudit;
+pub use disconnect::disconnect_agent;
 pub use error::ConnectError;
-pub use exec::{DisconnectOutcome, connect_agent, disconnect_agent};
+pub use exec::{ConnectRoute, DisconnectOutcome, connect_agent};
 pub(crate) use guidance::other_agent_instructions;
 pub use interactive::{run_connect_interactive, run_disconnect_interactive};
 pub use registry_types::{AgentDef, ConfigPath, ConfigShape, Dialect, Evidence, Strategy};
@@ -103,12 +105,10 @@ fn connection_state(agent: &AgentDef, home: Option<&Path>) -> Result<bool, Conne
 }
 
 /// The CLI executable to suggest in `Verify with: <client> mcp list`, if any.
-fn verify_client(agent: &AgentDef) -> Option<&'static str> {
-    agent.verify_cli.or_else(|| {
-        matches!(agent.strategy, Strategy::CliDirect)
-            .then_some(agent.cli)
-            .flatten()
-    })
+fn verify_client(agent: &AgentDef, route: ConnectRoute) -> Option<&'static str> {
+    agent
+        .verify_cli
+        .or_else(|| (route == ConnectRoute::Cli).then_some(agent.cli).flatten())
 }
 
 /// Registers with `agent`; `already_connected` only chooses the progress line.
@@ -129,9 +129,9 @@ pub(super) fn connect_one(
             agent.display_name
         ))?;
     }
-    connect_agent(&agent, &binary, home)?;
+    let route = connect_agent(&agent, &binary, home)?;
     crate::cli::out(format_args!("Done.\n"))?;
-    if let Some(client) = verify_client(&agent) {
+    if let Some(client) = verify_client(&agent, route) {
         crate::cli::out(format_args!("Verify with: {client} mcp list\n"))?;
     }
     Ok(())
@@ -152,17 +152,6 @@ pub(super) fn disconnect_one_to(
         out,
         format_args!("Disconnecting SlugAudit from {}...\n", agent.display_name),
     )?;
-    if agent.manual_steps && agent.is_connected(home)? {
-        crate::cli::write_to(
-            out,
-            format_args!(
-                "{} is configured manually; remove the `slugaudit` entry from {} by hand.\n",
-                agent.display_name,
-                guidance::target(&agent, home),
-            ),
-        )?;
-        return Ok(());
-    }
     match disconnect_agent(&agent, home)? {
         DisconnectOutcome::Disconnected => crate::cli::write_to(out, format_args!("Done.\n"))?,
         DisconnectOutcome::NothingToDo => {

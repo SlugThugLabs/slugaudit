@@ -391,6 +391,7 @@ fn mechanic_action(
             legacy_paging: crate::tools::LegacyPaging::default(),
             id,
             language,
+            weight: None,
             query,
             note,
             limit: None,

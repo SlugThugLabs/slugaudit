@@ -54,21 +54,15 @@ const INSTRUCTIONS: &str = "SlugAudit is an index of this project's code — sym
     a restart) and `result_expired` (reclaimed): ask again without it. `result_store_full`: \
     finish open reads or narrow. `result_too_large`: add LIMIT or filters. \
     `result_store_unavailable`: paging cannot run here.\n\n\
-    LEADS: first call per project before `mechanic add` returns setup `overview` (`rows: []`); \
-    later calls return counts/rows. ONLY `path` (omitting `mechanic` and `mode`) returns counts only \
-    (`mechanic_counts`: `count`, `files`, `covers`; missing language = unchecked) with `rows: []`. Registered \
-    mechanics come first, then built-ins: unwrap, expect, panic/unreachable, todo/unimplemented, \
-    assert*; diagnostics; TODO/FIXME/HACK/XXX markers; credential-shaped paths. Pass one `mechanic` \
-    for rows; `mode: compact` enumerates `mechanic`/`file`/`line` triples up to `page_bytes` (for \
-    one mechanic, or all if omitted). `pattern` narrows counts/rows: substring without `*`/`?` \
-    (`src/` matches nested subdirs), segment GLOB with `/` (`src/*` = direct children, `src/**` = \
-    recursive). `files_total`/`files_covered` are file denominators. Callee mechanics read rust, \
-    python, javascript, typescript, tsx, go, java and c by Rust names. While `files_not_parsed` > 0 \
-    counts are floors (`report` lists them).\n\n\
-    MECHANICS: built-ins are counting primitives, not a checklist. `mechanic` `action: add` \
-    registers `id`, `language`, `query` (Tree-sitter, 1 capture) and `note`, returning `first_count` \
-    (pass `limit: 0` for counts-only `rows: []` or small `limit` to sample); `leads` then counts \
-    it. Session-scoped; built-ins are never removed or overridden.\n\n\
+    LEADS: ships zero preset leads or built-in scores; calling `leads` while none are registered \
+    returns setup instructions. Once registered, calling with ONLY `path` returns `mechanic_counts` \
+    (`count`, `weight`, `score`, `files`, `covers`, `note`) and top `ranked_files` (`sum(matches * weight)`) \
+    with `rows: []`. Pass one `mechanic` for rows, or `mode: compact` for `mechanic`/`file`/`line` triples. \
+    `sort` orders rows by `score` (default, hottest files first) or `path`. `pattern` narrows by \
+    substring (`src/`) or segment GLOB (`src/*`, `src/**`). While `files_not_parsed` > 0 counts are floors.\n\n\
+    MECHANICS: `mechanic` `action: add` registers `id`, `language`, `query` (Tree-sitter, 1 capture), \
+    `note`, and optional `weight` (`1..=1000`, default `1`), returning `first_count` (`limit: 0` for \
+    counts-only `rows: []`). Session-scoped; `remove` deletes `id`; `list` pages entries.\n\n\
     QUERY: one read-only SELECT/WITH per call over `files` (id, path, language, byte_len, content), \
     `evidence` (id, file_id, kind, start_line, end_line, payload JSON; kinds Structure, Import, \
     Export, Comment, Docstring, Symbol, Diagnostic, Call) and `dependency_edges` (from_file_id, \

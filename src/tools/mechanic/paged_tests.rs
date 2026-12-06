@@ -60,7 +60,7 @@ fn rest(
 }
 
 fn two_registered(manager: &sync::SourceSyncManager, path: &str) -> TestResult {
-    for id in ["alpha", "beta"] {
+    for id in ["alpha", "beta", "delta", "epsilon", "zeta", "eta"] {
         call(manager, add(path, id, "python", EVAL_QUERY)).check("register")?;
     }
     Ok(())
@@ -233,7 +233,7 @@ fn paged_mechanic_continuing_add_does_not_register_again() -> TestResult {
         .session_mechanics()
         .with_entries(root.as_path(), |entries| entries.len())
         .check("read the session list")?;
-    ensure_eq(&registered, &2, "registered == 2")?;
+    ensure_eq(&registered, &6, "registered == 6")?;
     Ok(())
 }
 

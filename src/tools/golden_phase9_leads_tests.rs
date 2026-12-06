@@ -3,7 +3,8 @@ use super::golden_phase9_support::{check_case, path_of, rust_project};
 use crate::progress::NoopProgressSink;
 use crate::sync::SourceSyncManager;
 use crate::tools::{
-    LeadMode, LeadsRequest, LegacyPaging, MechanicAction, MechanicRequest, leads, mechanic,
+    LeadMode, LeadSort, LeadsRequest, LegacyPaging, MechanicAction, MechanicRequest, leads,
+    mechanic,
 };
 use rmcp::handler::server::wrapper::Parameters;
 use serde_json::{Value, json};
@@ -17,6 +18,7 @@ fn leads_request(project: &tempfile::TempDir, mechanic: Option<&str>) -> TestRes
         limit: None,
         cursor: None,
         mode: LeadMode::Full,
+        sort: LeadSort::Score,
         page_bytes: None,
         legacy_paging: LegacyPaging::default(),
     })
@@ -31,6 +33,7 @@ fn run_leads(request: &LeadsRequest, manager: &SourceSyncManager) -> TestResult<
             limit: request.limit,
             cursor: request.cursor.clone(),
             mode: request.mode,
+            sort: request.sort,
             page_bytes: request.page_bytes,
             legacy_paging: LegacyPaging::default(),
         }),
@@ -68,6 +71,26 @@ fn golden_phase9_leads_counts_rows_pages_and_compact() -> TestResult {
         &leads_request(&project, None)?,
         &manager,
     )?;
+    for (id, query, note) in [
+        (
+            "unwrap_calls",
+            r#"((call_expression function: (field_expression field: (field_identifier) @m)) (#eq? @m "unwrap"))"#,
+            "unwrap calls",
+        ),
+        (
+            "comment_markers",
+            r#"([(line_comment) (block_comment)] @m (#match? @m "TODO|FIXME"))"#,
+            "TODO/FIXME comments",
+        ),
+    ] {
+        let mut req = mechanic_request(&project, MechanicAction::Add)?;
+        req.id = Some(id.to_owned());
+        req.language = Some("rust".to_owned());
+        req.query = Some(query.to_owned());
+        req.note = Some(note.to_owned());
+        req.limit = Some(0);
+        mechanic(&Parameters(req), &NoopProgressSink, &manager).check("seed golden mechanic")?;
+    }
     leads_case(
         "leads_counts_only",
         &project,
@@ -106,6 +129,7 @@ fn mechanic_request(
         legacy_paging: LegacyPaging::default(),
         id: None,
         language: None,
+        weight: None,
         query: None,
         note: None,
         limit: None,
@@ -144,6 +168,7 @@ fn clone_mechanic(request: &MechanicRequest) -> MechanicRequest {
         legacy_paging: LegacyPaging::default(),
         id: request.id.clone(),
         language: request.language.clone(),
+        weight: request.weight,
         query: request.query.clone(),
         note: request.note.clone(),
         limit: request.limit,

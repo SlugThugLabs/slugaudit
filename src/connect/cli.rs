@@ -23,7 +23,7 @@ pub(super) fn add_args(agent: &AgentDef, binary: &Path) -> Result<Vec<String>, C
     match agent.dialect {
         Dialect::Claude => args.extend(["-s", "user", "slugaudit", "--"].map(str::to_string)),
         Dialect::GeminiScope => args.extend(["-s", "user", "slugaudit"].map(str::to_string)),
-        Dialect::Hermes | Dialect::Crush => {
+        Dialect::Hermes => {
             args.extend(["slugaudit", "--command"].map(str::to_string));
         }
         Dialect::Q => args.extend(["--name", "slugaudit", "--command"].map(str::to_string)),
@@ -31,8 +31,17 @@ pub(super) fn add_args(agent: &AgentDef, binary: &Path) -> Result<Vec<String>, C
             args.extend(["slugaudit", "--transport", "stdio"].map(str::to_string));
         }
         Dialect::DroidType => args.extend(["--type", "stdio", "slugaudit"].map(str::to_string)),
-        Dialect::BobTransportScope => args
-            .extend(["--transport", "stdio", "--scope", "global", "slugaudit"].map(str::to_string)),
+        Dialect::BobTransportScope => args.extend(
+            [
+                "--transport",
+                "stdio",
+                "--scope",
+                "global",
+                "slugaudit",
+                "--",
+            ]
+            .map(str::to_string),
+        ),
         Dialect::DashSeparator => {
             args.extend(["slugaudit", "--"].map(str::to_string));
         }
@@ -65,7 +74,6 @@ fn remove_args(agent: &AgentDef) -> Vec<String> {
         Dialect::Plain
         | Dialect::Hermes
         | Dialect::DashSeparator
-        | Dialect::Crush
         | Dialect::TransportStdio
         | Dialect::DroidType => args.push("slugaudit".to_string()),
     }

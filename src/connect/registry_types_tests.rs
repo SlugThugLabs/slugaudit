@@ -43,12 +43,10 @@ fn the_appdata_token_expands_from_the_environment_and_is_never_guessed() -> Test
 
 #[test]
 fn shapes_without_a_json_writer_have_no_entry() -> TestResult {
-    for shape in [ConfigShape::GooseExtensions, ConfigShape::Unknown] {
-        let result = shape.entry(Path::new("/bin/slugaudit"));
-        ensure(
-            matches!(result, Err(ConnectError::UnsupportedAgent { .. })),
-            format!("{shape:?}: {result:?}"),
-        )?;
-    }
+    let result = ConfigShape::Unknown.entry(Path::new("/bin/slugaudit"));
+    ensure(
+        matches!(result, Err(ConnectError::UnsupportedAgent { .. })),
+        format!("{result:?}"),
+    )?;
     Ok(())
 }

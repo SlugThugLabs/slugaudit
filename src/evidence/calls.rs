@@ -32,16 +32,6 @@ const RUST_SCOPE_RESET_KINDS: &[&str] = &[
     "type_item",
 ];
 
-/// Every language call evidence is extracted for: Rust (the walker) and each
-/// language with an embedded call query.
-pub(crate) fn call_languages() -> impl Iterator<Item = &'static str> {
-    std::iter::once("rust").chain(
-        call_queries::CALL_QUERIES
-            .iter()
-            .map(|entry| entry.language),
-    )
-}
-
 /// Extracts call-site evidence for one already parsed file in `language` from
 /// `walker_tree` without re-parsing the outer file.
 pub(super) fn extract(

@@ -356,14 +356,19 @@ fn check_stderr_carries_tracing_not_protocol(server: &ServerProcess) -> TestResu
 // each need to re-spawn and re-initialize a fresh process, losing exactly
 // the "state carries correctly across a real session" property this test
 // exists to prove.
-#[test]
-fn real_stdio_handshake_and_tool_call_stay_protocol_pure() -> TestResult {
-    let (project, project_path) = ServerProcess::init_project()?;
-
-    let mut server = ServerProcess::spawn()?;
-    server.handshake()?;
-
-    let report = server.tool_json(2, "report", &json!({ "path": project_path }))?;
+fn check_report_without_structured_content(report_resp: &serde_json::Value) -> TestResult {
+    ensure(
+        report_resp
+            .get("result")
+            .and_then(|r| r.get("structuredContent"))
+            .is_none(),
+        format!("tools/call must not duplicate structuredContent: {report_resp}"),
+    )?;
+    let report_text = at(report_resp, "/result/content/0/text")?
+        .as_str()
+        .check("report result has text content")?;
+    let report: serde_json::Value =
+        serde_json::from_str(report_text).check("report result text is JSON")?;
     ensure_eq(
         at(&report, "/file_count")?,
         &1,
@@ -380,6 +385,18 @@ fn real_stdio_handshake_and_tool_call_stay_protocol_pure() -> TestResult {
         }),
         "report languages array includes rust",
     )?;
+    Ok(())
+}
+
+#[test]
+fn real_stdio_handshake_and_tool_call_stay_protocol_pure() -> TestResult {
+    let (project, project_path) = ServerProcess::init_project()?;
+
+    let mut server = ServerProcess::spawn()?;
+    server.handshake()?;
+
+    let report_resp = server.tool_response(2, "report", &json!({ "path": project_path }))?;
+    check_report_without_structured_content(&report_resp)?;
 
     let query_result = server.tool_json(
         3,
@@ -472,7 +489,19 @@ fn restart_serves_the_same_revision_from_disk() -> TestResult {
 
     let report_revision = |server: &mut ServerProcess| -> TestResult<String> {
         server.handshake()?;
-        let report = server.tool_json(2, "report", &json!({ "path": project_path }))?;
+        let report_resp = server.tool_response(2, "report", &json!({ "path": project_path }))?;
+        ensure(
+            report_resp
+                .get("result")
+                .and_then(|r| r.get("structuredContent"))
+                .is_none(),
+            format!("tools/call must not duplicate structuredContent: {report_resp}"),
+        )?;
+        let report_text = at(&report_resp, "/result/content/0/text")?
+            .as_str()
+            .check("report result has text content")?;
+        let report: serde_json::Value =
+            serde_json::from_str(report_text).check("report result text is JSON")?;
         Ok(at(&report, "/revision_id")?
             .as_str()
             .check("revision id")?
@@ -646,6 +675,10 @@ fn real_stdio_tools_list_advertises_eager_always_load_meta_on_every_tool() -> Te
     });
     for tool in tools {
         let name = at(tool, "/name")?.as_str().check("tool name")?;
+        ensure(
+            tool.get("outputSchema").is_none(),
+            format!("tool `{name}` must omit outputSchema in tools/list"),
+        )?;
         ensure_eq(
             &tool.get("_meta"),
             &Some(&expected),
@@ -736,9 +769,9 @@ fn check_mechanic_list_and_remove(
         "mechanic list orders session mechanic first",
     )?;
     ensure_eq(
-        at(listed, "/mechanics/0/source")?,
-        &"session",
-        "mechanic list marks custom entry as session",
+        at(listed, "/mechanics/0/weight")?,
+        &1,
+        "mechanic list defaults weight to 1",
     )?;
 
     ensure_eq(
@@ -750,11 +783,6 @@ fn check_mechanic_list_and_remove(
         at(removed, "/id")?,
         &"rs_dangerous_hook",
         "mechanic remove echoes removed id",
-    )?;
-    ensure_eq(
-        at(removed, "/source")?,
-        &"session",
-        "mechanic remove reports session source",
     )?;
     let remaining_ids = at(removed, "/mechanics")?
         .as_array()
@@ -828,13 +856,13 @@ fn real_stdio_mechanic_add_is_counted_and_listed_first_by_leads() -> TestResult 
     ensure(
         at(&first_report, "/mechanics/note")?
             .as_str()
-            .is_some_and(|note| note.contains("not a checklist")),
+            .is_some_and(|note| note.contains("SlugAudit ships zero preset leads")),
         format!("the first report carries the mechanics note: {first_report}"),
     )?;
     ensure_eq(
-        at(&added, "/source")?,
-        &"session",
-        "added mechanic source is session",
+        at(&added, "/id")?,
+        &"rs_dangerous_hook",
+        "added mechanic echoes id",
     )?;
     ensure_eq(
         at(&added, "/first_count/page/total")?,
@@ -852,9 +880,9 @@ fn real_stdio_mechanic_add_is_counted_and_listed_first_by_leads() -> TestResult 
         format!("session mechanic is listed first in leads: {leads}"),
     )?;
     ensure_eq(
-        at(&leads, "/mechanic_counts/0/source")?,
-        &"session",
-        format!("leads marks the custom mechanic as session: {leads}"),
+        at(&leads, "/mechanic_counts/0/weight")?,
+        &1,
+        format!("leads reports default weight 1: {leads}"),
     )?;
     ensure_eq(
         at(&leads, "/mechanic_counts/0/count")?,
@@ -911,16 +939,37 @@ fn real_stdio_first_leads_call_before_mechanic_add_returns_setup_overview_then_c
         format!("first leads call returns empty rows: {first}"),
     )?;
     ensure(
-        second.get("overview").is_none(),
-        format!("second leads call omits overview: {second}"),
+        at(&second, "/overview")?
+            .as_str()
+            .is_some_and(|text| text.contains("mechanic")),
+        format!("second empty leads call still returns setup overview: {second}"),
+    )?;
+
+    let _added = server.tool_json(
+        4,
+        "mechanic",
+        &json!({
+            "path": project_path,
+            "action": "add",
+            "id": "unwrap_calls",
+            "language": "rust",
+            "query": r#"((call_expression function: (field_expression field: (field_identifier) @m)) (#eq? @m "unwrap"))"#,
+            "note": "unwrap calls",
+            "limit": 0
+        }),
+    )?;
+    let third = server.tool_json(5, "leads", &json!({ "path": project_path }))?;
+    ensure(
+        third.get("overview").is_none(),
+        format!("leads call after mechanic add omits overview: {third}"),
     )?;
     ensure_eq(
-        &second
+        &third
             .get("mechanic_counts")
             .and_then(serde_json::Value::as_array)
             .map(Vec::len),
-        &Some(8),
-        format!("second leads call returns all 8 built-ins: {second}"),
+        &Some(1),
+        format!("leads call after mechanic add returns 1 registered mechanic: {third}"),
     )?;
     Ok(())
 }
@@ -975,7 +1024,7 @@ fn real_stdio_project_control_on_report_and_off_lifecycle() -> TestResult {
     ensure_eq(
         at(&enabled, "/gitignore/status")?,
         &"added",
-        "project_control on adds .planning/slugaudit/ to .gitignore",
+        "project_control on writes .planning/slugaudit/.gitignore",
     )?;
     ensure(
         project

@@ -43,6 +43,14 @@ fn installing_over_an_existing_binary_retains_the_previous_one() -> TestResult {
         &b"the previous build",
         "the retained file must be the binary that was replaced, not the new one",
     )?;
+
+    // Reinstalling the identical binary preserves the earlier rollback copy.
+    install_to(&directory)?;
+    ensure_eq(
+        &std::fs::read(&previous).check("the previous binary is still retained")?,
+        &b"the previous build",
+        "reinstalling the identical binary must not overwrite slugaudit.prev",
+    )?;
     Ok(())
 }
 
