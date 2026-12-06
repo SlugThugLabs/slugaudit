@@ -5,22 +5,21 @@
 //! `BEGIN IMMEDIATE` CAS commit transaction on `project.db`.
 
 use super::discovery::{self, SkippedFile};
-use super::hash_batch::{self, SniffedWalk};
-use super::manifest::{ChangeStatus, FileChange};
+use super::hash::{self, SniffedWalk};
 use super::publish::{PublishError, PublishReport};
-use super::publish_diff::{self, filter_skipped_records, non_deleted_paths};
+use super::publish_diff::{
+    self, ChangeStatus, FileChange, filter_skipped_records, non_deleted_paths,
+};
 use super::race_hook::{self, RacePoint};
-use super::revision::{self, RevisionError, SkippedRecord};
+use super::revision::{self, RevisionError, SkippedRecord, StagedCommitInputs};
 use super::revision_edge_invalidation::{EdgeChangeScope, is_cargo_toml_path};
-use super::revision_path_state::{StagedFileEdgeMeta, collect_prior_rust_path_state};
-#[cfg(test)]
-use super::sample;
-use super::sample_batch::{self, ChunkOutcome, Pass2ChunkContext};
+use super::revision_rust_meta::StagedFileEdgeMeta;
+use super::sample::{self, ChunkOutcome, Pass2ChunkContext};
 use super::staging::StagingDb;
 use crate::model::{ResourceLimits, SourceIdentity};
 use crate::progress::ProgressSink;
 use crate::util::Deadline;
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
@@ -63,28 +62,6 @@ pub(super) fn files_to_sample(
         .collect()
 }
 
-/// Validates that no sampled file changed between Pass 1 and Pass 2 (test helper).
-#[cfg(test)]
-pub(super) fn check_samples_match_pass1(
-    samples: &[sample::Sample],
-    identities: &[SourceIdentity],
-) -> Result<(), PublishError> {
-    let pass1_hashes: HashMap<&str, &str> = identities
-        .iter()
-        .map(|id| (id.relative_path.as_str(), id.content_hash.as_str()))
-        .collect();
-    for sample in samples {
-        if let Some(&p1_hash) = pass1_hashes.get(sample.relative_path.as_str())
-            && sample.identity.content_hash != p1_hash
-        {
-            return Err(PublishError::ChangedDuringSample {
-                path: sample.relative_path.clone(),
-            });
-        }
-    }
-    Ok(())
-}
-
 /// Pass 1: Walk regular files, sniff binary + BLAKE3-hash in one file open per
 /// file on the bounded worker pool, then diff against stored hashes.
 fn hash_and_diff(
@@ -101,7 +78,7 @@ fn hash_and_diff(
         discovered,
         identities,
         skips: hashing_skips,
-    } = hash_batch::sniff_and_hash_walked(&walked, limits.max_file_bytes, deadline)?;
+    } = hash::sniff_and_hash_walked(&walked, limits.max_file_bytes, deadline)?;
     drop(walked);
 
     let mut skipped = discovery_skips;
@@ -209,7 +186,7 @@ fn stage_pass2_outside_lock(
     let mut cargo_toml_upserted = false;
     let mut next_seq = 0_i64;
 
-    sample_batch::run_pass2_chunks(files_to_sample, ctx, |outcomes| {
+    sample::run_pass2_chunks(files_to_sample, ctx, |outcomes| {
         let chunk_tx = staging.transaction().map_err(RevisionError::Database)?;
         for outcome in outcomes {
             match outcome {
@@ -418,55 +395,22 @@ fn commit_staged_attempt(
     connection: &mut Connection,
     inputs: CommitInputs<'_>,
 ) -> Result<String, RevisionError> {
-    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    revision::assert_baseline(&tx, inputs.expected_current)?;
-    let (revision_db_id, revision_id) =
-        revision::insert_revision_row(&tx, inputs.parser_pack_version)?;
-    let removed_or_skipped = inputs.deletions.iter().map(String::as_str).chain(
-        inputs
-            .skipped_to_write
-            .iter()
-            .map(|s| s.relative_path.as_str()),
-    );
-    let prior_rust_paths = collect_prior_rust_path_state(
-        &tx,
-        removed_or_skipped,
-        &inputs.staged.staged_metas,
-        Some(inputs.deadline),
-    )?;
-    revision::apply_deletions(&tx, inputs.deletions, Some(inputs.deadline))?;
-
-    let edge_inputs = match inputs.staged.staging.as_ref() {
-        Some(staging) => revision::copy_staged_files_to_tx(
-            &tx,
-            staging,
-            &inputs.staged.staged_metas,
-            revision_db_id,
-            &prior_rust_paths.changed_staged_seqs,
-            Some(inputs.deadline),
-        )?,
-        None => Vec::new(),
-    };
-    drop(inputs.staged.staging);
-
-    revision::upsert_skipped_files(
-        &tx,
-        inputs.skipped_to_write,
-        revision_db_id,
-        Some(inputs.deadline),
-    )?;
-    revision::replace_unrepresentable_paths_in_tx(&tx, inputs.unrepresentable)?;
-    revision::finish_edges_and_flip(
-        &tx,
-        &edge_inputs,
-        inputs.discovered_paths,
-        &inputs.edge_scope,
-        &prior_rust_paths.invalidation,
-        revision_db_id,
-        Some(inputs.deadline),
-    )?;
-    tx.commit()?;
-    Ok(revision_id)
+    let edge_scope = inputs.edge_scope;
+    revision::commit_staged(
+        connection,
+        StagedCommitInputs {
+            expected_current: inputs.expected_current,
+            parser_pack_version: inputs.parser_pack_version,
+            deletions: inputs.deletions,
+            skipped: inputs.skipped_to_write,
+            discovered_paths: inputs.discovered_paths,
+            unrepresentable_paths: inputs.unrepresentable,
+            staging: inputs.staged.staging,
+            staged_metas: &inputs.staged.staged_metas,
+            deadline: Some(inputs.deadline),
+        },
+        |_| Ok(edge_scope),
+    )
 }
 
 #[cfg(test)]

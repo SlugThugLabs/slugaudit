@@ -102,29 +102,32 @@ struct CallParts {
     qualified: bool,
 }
 
+pub(super) fn callee_parts(
+    callee: Node<'_>,
+    source: &str,
+) -> Result<(String, String, bool), TextRangeError> {
+    let callee_text = node_text(source, callee.start_byte(), callee.end_byte())?.to_owned();
+    let qualified = qualified_callee(callee, source)?;
+    let callee_name = match simple_name(callee, source)? {
+        Some(name) => name,
+        None => callee_text.trim_end_matches('!').to_owned(),
+    };
+    Ok((callee_text, callee_name, qualified))
+}
+
 fn call_parts(
     node: Node<'_>,
     source: &str,
     macro_call: bool,
     enclosing: &Caller,
 ) -> Result<CallParts, TextRangeError> {
-    let callee = callee_node(node, macro_call);
-    let callee_text = match callee {
-        Some(child) => node_text(source, child.start_byte(), child.end_byte())?,
-        None => node_text(source, node.start_byte(), node.end_byte())?,
-    }
-    .to_owned();
-    let qualified = match callee {
-        Some(child) => qualified_callee(child, source)?,
-        None => is_qualified(&callee_text),
-    };
-    let simple = match callee {
-        Some(child) => simple_name(child, source)?,
-        None => None,
-    };
-    let callee_name = match simple {
-        Some(name) => name,
-        None => callee_text.trim_end_matches('!').to_owned(),
+    let (callee_text, callee_name, qualified) = if let Some(child) = callee_node(node, macro_call) {
+        callee_parts(child, source)?
+    } else {
+        let text = node_text(source, node.start_byte(), node.end_byte())?.to_owned();
+        let qual = is_qualified(&text);
+        let name = text.trim_end_matches('!').to_owned();
+        (text, name, qual)
     };
     Ok(CallParts {
         callee_text,

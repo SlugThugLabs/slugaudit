@@ -1,11 +1,10 @@
-use super::edge_test_harness::{EdgeTestHarness, StoredEdge};
-use super::revision_test_fixtures::{
-    import_evidence, lib_record, mod_evidence, rust_record, unparsed_record,
-};
 use crate::graph::{RustModuleParents, WorkspaceCrates};
 use crate::sync::FileRecord;
-use crate::sync::revision_edge_match::low_conf_edge_affected;
-use crate::sync::rust_super_paths::{ChangedRustPaths, RustScopeView};
+use crate::sync::revision_super_scope::{ChangedRustPaths, RustScopeView, low_conf_edge_affected};
+use crate::sync::test_support::{
+    EdgeTestHarness, StoredEdge, import_evidence, lib_record, mod_evidence, rust_record,
+    unparsed_record,
+};
 use rusqlite::Connection;
 use slugaudit_test_check::{Check, TestResult, ensure, ensure_eq, ensure_ne};
 use std::collections::HashSet;

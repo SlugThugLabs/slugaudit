@@ -1,17 +1,101 @@
-//! Read-transaction producer for a fresh `leads` call: runs session-mechanic
-//! scans, weighted hotspot ranking, untested-language notices, and row streaming.
+//! Read-transaction producer for a fresh `leads` call: mechanic-id
+//! resolution, language-coverage denominators, session-mechanic scans,
+//! weighted hotspot ranking, untested-language notices, and row streaming.
 
-use super::coverage::{files_not_parsed, languages_read};
 use super::custom::{self as leads_custom, index_out_of_range};
 use super::stored::{Extras, Feed, to_i64};
 use super::{LeadMode, LeadSort, MechanicCount};
+use crate::error_codes::{ErrorCode, invalid_params_with_code};
+use crate::tools::PARSER_FAILURE_PREDICATE;
+use crate::tools::context::internal_error;
 use crate::tools::mechanic::catalog::Catalog;
 use crate::tools::paginate::{Produced, RowSink};
+use crate::tools::sql_predicates::PARSED_FILES;
 use crate::tools::untested_language_notices;
 use rmcp::ErrorData;
-use rusqlite::Transaction;
+use rusqlite::{Transaction, params_from_iter};
 use std::collections::BTreeSet;
 use std::time::Instant;
+
+fn comma_join<'a>(ids: impl IntoIterator<Item = &'a str>) -> String {
+    ids.into_iter().collect::<Vec<_>>().join(", ")
+}
+
+/// Resolves an optional `mechanic` id against the project's registered session
+/// mechanics, returning `UnknownMechanic` when `id` is not registered.
+pub(in crate::tools) fn resolve_selected(
+    requested: Option<&str>,
+    catalog: &Catalog,
+) -> Result<Option<usize>, ErrorData> {
+    let Some(id) = requested else {
+        return Ok(None);
+    };
+    catalog.position(id).map(Some).ok_or_else(|| {
+        let registered = comma_join(catalog.custom.iter().map(|r| r.entry.id.as_str()));
+        invalid_params_with_code(
+            format!("unknown mechanic `{id}`; registered ids: {registered}"),
+            ErrorCode::UnknownMechanic,
+        )
+    })
+}
+
+pub(super) struct LanguagesRead {
+    parsed: Vec<String>,
+}
+
+impl LanguagesRead {
+    pub(super) fn covers_language(&self, language: &str) -> Vec<String> {
+        self.parsed
+            .iter()
+            .filter(|parsed| parsed.as_str() == language)
+            .cloned()
+            .collect()
+    }
+}
+
+fn path_glob_clause(glob: Option<&str>) -> &'static str {
+    if glob.is_some() {
+        " AND slugaudit_path_match(path, ?1)"
+    } else {
+        ""
+    }
+}
+
+pub(super) fn languages_read(
+    tx: &Transaction<'_>,
+    glob: Option<&str>,
+) -> Result<LanguagesRead, ErrorData> {
+    Ok(LanguagesRead {
+        parsed: distinct_languages(tx, PARSED_FILES, glob)?,
+    })
+}
+
+fn distinct_languages(
+    tx: &Transaction<'_>,
+    predicate: &str,
+    glob: Option<&str>,
+) -> Result<Vec<String>, ErrorData> {
+    let sql = format!(
+        "SELECT DISTINCT language FROM files WHERE {predicate}{} ORDER BY language",
+        path_glob_clause(glob)
+    );
+    let mut stmt = tx
+        .prepare(&sql)
+        .map_err(|error| internal_error("preparing covered languages", error))?;
+    stmt.query_map(params_from_iter(glob.iter()), |row| row.get(0))
+        .map_err(|error| internal_error("reading covered languages", error))?
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .map_err(|error| internal_error("reading covered languages", error))
+}
+
+fn files_not_parsed(tx: &Transaction<'_>, glob: Option<&str>) -> Result<i64, ErrorData> {
+    let sql = format!(
+        "SELECT count(*) FROM files WHERE {PARSER_FAILURE_PREDICATE}{}",
+        path_glob_clause(glob)
+    );
+    tx.query_row(&sql, params_from_iter(glob.iter()), |row| row.get(0))
+        .map_err(|error| internal_error("counting files not parsed", error))
+}
 
 /// Everything a fresh `leads` request asks of the read-transaction producer.
 pub(in crate::tools) struct Scope<'a> {

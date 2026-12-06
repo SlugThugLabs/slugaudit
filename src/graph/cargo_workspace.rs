@@ -1,15 +1,28 @@
-// slugaudit-line-exception: approved-by=split-judge; reason=Cargo.toml manifest and workspace member/exclude/target parsing via toml::Table
+// slugaudit-line-exception: approved-by=split-judge; reason=Parses Cargo.toml manifests, workspace member/exclude/dependency rules, and package target paths into a WorkspaceCrates index.
 //! `Cargo.toml` manifest parsing for Cargo workspace sibling crates, custom
 //! `[lib].path`, declared `[[bin]]` targets, and `[workspace]` `members` /
 //! `exclude` globs.
 
-use super::cargo_deps::{
-    DepResolveContext, DepSpec, WorkspaceDepSpec, parse_package_deps, parse_workspace_deps,
-    resolve_dep_aliases,
-};
 use super::resolver::{KnownPaths, normalize_join, parent_dir};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
+
+/// One dependency entry declared in a package `Cargo.toml` that may rename a
+/// workspace crate or resolve via `path` or `workspace = true`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DepSpec {
+    alias_ident: String,
+    package_name: Option<String>,
+    rel_path: Option<String>,
+    workspace_inherited: bool,
+}
+
+/// One `[workspace.dependencies]` entry parsed from a workspace `Cargo.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WorkspaceDepSpec {
+    package_name: Option<String>,
+    resolved_pkg_dir: Option<String>,
+}
 
 /// Per-package target paths and dependency aliases declared in a `Cargo.toml`
 /// manifest.
@@ -29,15 +42,15 @@ pub(super) struct PackageTargets {
 /// Parsed `[workspace]` rules and `[workspace.dependencies]` for one workspace
 /// root manifest.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct WorkspaceRule {
+struct WorkspaceRule {
     /// Workspace root directory (`""` for the repository root).
-    pub(super) root: String,
+    root: String,
     /// Normalized `[workspace].members` patterns.
-    pub(super) members: Vec<String>,
+    members: Vec<String>,
     /// Normalized `[workspace].exclude` patterns.
-    pub(super) exclude: Vec<String>,
+    exclude: Vec<String>,
     /// Parsed `[workspace.dependencies]` specifications.
-    pub(super) workspace_deps: HashMap<String, WorkspaceDepSpec>,
+    workspace_deps: HashMap<String, WorkspaceDepSpec>,
 }
 
 /// Workspace-wide Cargo crate and target table built from discovered
@@ -141,7 +154,7 @@ impl WorkspaceCrates {
     /// `[[example]].path`, and `[[bench]].path` crate-root files whose
     /// `parent_dir` equals `dir`, ordered with `[lib]` paths before `[[bin]]`
     /// and extra target paths.
-    pub(super) fn crate_roots_in_dir(&self, dir: &str) -> Vec<&str> {
+    pub(crate) fn crate_roots_in_dir(&self, dir: &str) -> Vec<&str> {
         let mut out = Vec::new();
         for pkg in self.packages.values() {
             if let Some(lib_path) = pkg.lib_path.as_deref()
@@ -205,6 +218,21 @@ fn build_workspace_crates_dyn<'a>(
     cargo_tomls: impl IntoIterator<Item = (&'a str, &'a str)>,
     known_paths: &dyn KnownPaths,
 ) -> WorkspaceCrates {
+    let (parsed_entries, workspaces) = collect_manifests_and_workspaces(cargo_tomls);
+    let mut out = WorkspaceCrates {
+        libs: HashMap::new(),
+        packages: BTreeMap::new(),
+        workspaces,
+    };
+    let (libs_by_pkg_name, pending_deps) =
+        register_workspace_packages(parsed_entries, known_paths, &mut out);
+    apply_dependency_aliases(pending_deps, &libs_by_pkg_name, known_paths, &mut out);
+    out
+}
+
+fn collect_manifests_and_workspaces<'a>(
+    cargo_tomls: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> (Vec<(String, ParsedManifest)>, Vec<WorkspaceRule>) {
     let mut parsed_entries: Vec<(String, ParsedManifest)> = Vec::new();
     let mut workspaces: Vec<WorkspaceRule> = Vec::new();
 
@@ -238,11 +266,16 @@ fn build_workspace_crates_dyn<'a>(
         parsed_entries.push((pkg_dir, manifest));
     }
 
-    let mut out = WorkspaceCrates {
-        libs: HashMap::new(),
-        packages: BTreeMap::new(),
-        workspaces,
-    };
+    (parsed_entries, workspaces)
+}
+
+type PendingPkgDeps = Vec<(String, Vec<DepSpec>)>;
+
+fn register_workspace_packages(
+    parsed_entries: Vec<(String, ParsedManifest)>,
+    known_paths: &dyn KnownPaths,
+    out: &mut WorkspaceCrates,
+) -> (HashMap<String, String>, PendingPkgDeps) {
     let mut libs_by_pkg_name: HashMap<String, String> = HashMap::new();
     let mut pending_deps: Vec<(String, Vec<DepSpec>)> = Vec::new();
 
@@ -289,32 +322,39 @@ fn build_workspace_crates_dyn<'a>(
         }
     }
 
-    let resolved_aliases = {
-        let dep_ctx = DepResolveContext {
-            workspaces: &out.workspaces,
-            packages: &out.packages,
-            libs: &out.libs,
-            libs_by_pkg_name: &libs_by_pkg_name,
-            known_paths,
-        };
-        pending_deps
-            .into_iter()
-            .filter_map(|(pkg_dir, deps)| {
-                let aliases = resolve_dep_aliases(&pkg_dir, &deps, &dep_ctx);
-                (!aliases.is_empty()).then_some((pkg_dir, aliases))
-            })
-            .collect::<Vec<_>>()
-    };
+    (libs_by_pkg_name, pending_deps)
+}
+
+fn apply_dependency_aliases(
+    pending_deps: PendingPkgDeps,
+    libs_by_pkg_name: &HashMap<String, String>,
+    known_paths: &dyn KnownPaths,
+    out: &mut WorkspaceCrates,
+) {
+    let resolved_aliases = pending_deps
+        .into_iter()
+        .filter_map(|(pkg_dir, deps)| {
+            let aliases = resolve_dep_aliases(
+                &pkg_dir,
+                &deps,
+                &out.workspaces,
+                &out.packages,
+                &out.libs,
+                libs_by_pkg_name,
+                known_paths,
+            );
+            (!aliases.is_empty()).then_some((pkg_dir, aliases))
+        })
+        .collect::<Vec<_>>();
     for (pkg_dir, aliases) in resolved_aliases {
         if let Some(pkg) = out.packages.get_mut(&pkg_dir) {
             pkg.dep_aliases = aliases;
         }
     }
-    out
 }
 
 /// Returns the nearest enclosing [`WorkspaceRule`] for `pkg_dir`.
-pub(super) fn nearest_workspace_rule<'a>(
+fn nearest_workspace_rule<'a>(
     pkg_dir: &str,
     rules: &'a [WorkspaceRule],
 ) -> Option<&'a WorkspaceRule> {
@@ -331,7 +371,7 @@ pub(super) fn nearest_workspace_rule<'a>(
 }
 
 /// True when `pkg_dir` is excluded by its nearest enclosing [`WorkspaceRule`].
-pub(super) fn is_excluded_from_workspace(pkg_dir: &str, rules: &[WorkspaceRule]) -> bool {
+fn is_excluded_from_workspace(pkg_dir: &str, rules: &[WorkspaceRule]) -> bool {
     let Some(ws) = nearest_workspace_rule(pkg_dir, rules) else {
         return false;
     };
@@ -384,10 +424,10 @@ fn parse_manifest(content: &str, pkg_dir: &str) -> ParsedManifest {
     let mut out = ParsedManifest::default();
 
     if let Some(pkg) = table.get("package").and_then(toml::Value::as_table) {
-        out.package_name = non_empty_str(pkg.get("name")).map(|s| s.replace('-', "_"));
+        out.package_name = non_empty_str(pkg.get("name")).map(normalize_crate_ident);
     }
     if let Some(lib) = table.get("lib").and_then(toml::Value::as_table) {
-        out.lib_name = non_empty_str(lib.get("name")).map(|s| s.replace('-', "_"));
+        out.lib_name = non_empty_str(lib.get("name")).map(normalize_crate_ident);
         out.lib_path = non_empty_str(lib.get("path")).map(str::to_owned);
     }
     if let Some(bins) = table.get("bin").and_then(toml::Value::as_array) {
@@ -430,8 +470,164 @@ fn collect_explicit_target_paths(table: &toml::Table, key: &str, out: &mut Vec<S
 }
 
 /// Returns `Some(s)` when `val` is a non-empty TOML string.
-pub(super) fn non_empty_str(val: Option<&toml::Value>) -> Option<&str> {
+fn non_empty_str(val: Option<&toml::Value>) -> Option<&str> {
     val.and_then(toml::Value::as_str).filter(|s| !s.is_empty())
+}
+
+fn normalize_crate_ident(raw: &str) -> String {
+    raw.replace('-', "_")
+}
+
+fn parse_package_deps(table: &toml::Table) -> Vec<DepSpec> {
+    let mut deps = Vec::new();
+    for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        collect_dep_table(table, section, &mut deps);
+    }
+    if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+        for target_val in targets.values() {
+            let Some(target_table) = target_val.as_table() else {
+                continue;
+            };
+            for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+                collect_dep_table(target_table, section, &mut deps);
+            }
+        }
+    }
+    deps
+}
+
+fn parse_workspace_deps(
+    ws_table: &toml::Table,
+    ws_root_dir: &str,
+) -> HashMap<String, WorkspaceDepSpec> {
+    let Some(dep_table) = ws_table.get("dependencies").and_then(toml::Value::as_table) else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::new();
+    for (dep_key, dep_val) in dep_table {
+        if dep_key.is_empty() {
+            continue;
+        }
+        let Some(entry) = dep_val.as_table() else {
+            continue;
+        };
+        let package_name = non_empty_str(entry.get("package")).map(normalize_crate_ident);
+        let resolved_pkg_dir =
+            non_empty_str(entry.get("path")).and_then(|rel| normalize_dep_dir(ws_root_dir, rel));
+        out.insert(
+            normalize_crate_ident(dep_key),
+            WorkspaceDepSpec {
+                package_name,
+                resolved_pkg_dir,
+            },
+        );
+    }
+    out
+}
+
+fn collect_dep_table(parent: &toml::Table, section: &str, out: &mut Vec<DepSpec>) {
+    let Some(dep_table) = parent.get(section).and_then(toml::Value::as_table) else {
+        return;
+    };
+    for (dep_key, dep_val) in dep_table {
+        if dep_key.is_empty() {
+            continue;
+        }
+        let Some(entry) = dep_val.as_table() else {
+            continue;
+        };
+        let package_name = non_empty_str(entry.get("package")).map(normalize_crate_ident);
+        let rel_path = non_empty_str(entry.get("path")).map(str::to_owned);
+        let workspace_inherited =
+            entry.get("workspace").and_then(toml::Value::as_bool) == Some(true);
+        if package_name.is_none() && rel_path.is_none() && !workspace_inherited {
+            continue;
+        }
+        out.push(DepSpec {
+            alias_ident: normalize_crate_ident(dep_key),
+            package_name,
+            rel_path,
+            workspace_inherited,
+        });
+    }
+}
+
+fn resolve_dep_aliases(
+    pkg_dir: &str,
+    deps: &[DepSpec],
+    workspaces: &[WorkspaceRule],
+    packages: &BTreeMap<String, PackageTargets>,
+    libs: &HashMap<String, String>,
+    libs_by_pkg_name: &HashMap<String, String>,
+    known_paths: &dyn KnownPaths,
+) -> HashMap<String, String> {
+    let mut aliases = HashMap::new();
+    let ws_deps = nearest_workspace_rule(pkg_dir, workspaces).map(|ws| &ws.workspace_deps);
+    for spec in deps {
+        let (ws_matched, ws_package_name, ws_pkg_dir) = if spec.workspace_inherited {
+            let lookup_key = match spec.package_name.as_deref() {
+                Some(name) => name,
+                None => spec.alias_ident.as_str(),
+            };
+            match ws_deps.and_then(|map| map.get(lookup_key)) {
+                Some(ws_spec) => (
+                    true,
+                    ws_spec.package_name.as_deref(),
+                    ws_spec.resolved_pkg_dir.as_deref(),
+                ),
+                None => (false, None, None),
+            }
+        } else {
+            (false, None, None)
+        };
+
+        let resolved = if let Some(rel) = spec.rel_path.as_deref() {
+            normalize_dep_dir(pkg_dir, rel)
+                .and_then(|dir| checked_pkg_lib(&dir, workspaces, packages, known_paths))
+        } else if let Some(target_dir) = ws_pkg_dir {
+            checked_pkg_lib(target_dir, workspaces, packages, known_paths)
+        } else {
+            let target_name = if ws_matched {
+                ws_package_name
+                    .or(spec.package_name.as_deref())
+                    .or(Some(spec.alias_ident.as_str()))
+            } else {
+                spec.package_name.as_deref()
+            };
+            target_name.and_then(|name| {
+                libs_by_pkg_name
+                    .get(name)
+                    .or_else(|| libs.get(name))
+                    .cloned()
+            })
+        };
+        if let Some(lib_path) = resolved {
+            aliases.insert(spec.alias_ident.clone(), lib_path);
+        }
+    }
+    aliases
+}
+
+fn checked_pkg_lib(
+    target_dir: &str,
+    workspaces: &[WorkspaceRule],
+    packages: &BTreeMap<String, PackageTargets>,
+    known_paths: &dyn KnownPaths,
+) -> Option<String> {
+    if is_excluded_from_workspace(target_dir, workspaces) {
+        return None;
+    }
+    let lib_path = packages.get(target_dir)?.lib_path.as_deref()?;
+    known_paths
+        .contains_path(lib_path)
+        .then(|| lib_path.to_owned())
+}
+
+fn normalize_dep_dir(base_dir: &str, rel: &str) -> Option<String> {
+    if rel.is_empty() || rel.starts_with('/') {
+        return None;
+    }
+    normalize_join(base_dir, rel)
 }
 
 fn string_array(val: Option<&toml::Value>) -> Vec<String> {

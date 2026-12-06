@@ -6,7 +6,7 @@ use crate::sync::discovery::FileKind;
 use crate::sync::test_support::write;
 use slugaudit_test_check::{Check, CheckErr, TestResult, ensure, ensure_eq};
 
-fn run_pass2(
+pub(super) fn run_pass2(
     discovered: &[DiscoveredFile],
     identities: &[SourceIdentity],
     limits: &ResourceLimits,

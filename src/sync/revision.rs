@@ -5,19 +5,16 @@
 
 use super::classify::classify;
 use super::revision_edge_invalidation::EdgeChangeScope;
-use super::revision_edges::{UpsertedEdgeInput, resolve_upserted_edges};
-use super::revision_graph_context::load_path_to_id;
-#[cfg(test)]
-use super::revision_path_state::collect_prior_rust_path_state;
-use super::revision_path_state::{PriorPathAttrInvalidation, StagedFileEdgeMeta};
+use super::revision_edges::{UpsertedEdgeInput, load_path_to_id, resolve_upserted_edges};
+use super::revision_rust_meta::{
+    PriorPathAttrInvalidation, StagedFileEdgeMeta, collect_prior_rust_path_state,
+};
 use super::staging::StagingDb;
 #[cfg(test)]
 use super::test_support::scope_for_test_inputs;
 use crate::model::{EvidenceItem, ParserRun, SourceIdentity};
 use crate::util::{self, Deadline};
-#[cfg(test)]
-use rusqlite::TransactionBehavior;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::collections::HashSet;
 use thiserror::Error;
 
@@ -180,7 +177,7 @@ pub(super) fn validate_record(file: &FileRecord) -> Result<(), RevisionError> {
 /// Streams staged `files` and `evidence` rows one file at a time from
 /// `staging` into `tx`, checking `deadline` cooperatively and recording which
 /// files changed stored Rust `#[path]` attributes.
-pub(super) fn copy_staged_files_to_tx(
+fn copy_staged_files_to_tx(
     tx: &Transaction<'_>,
     staging: &StagingDb,
     staged_metas: &[StagedFileEdgeMeta],
@@ -196,6 +193,83 @@ pub(super) fn copy_staged_files_to_tx(
         edge_inputs.push(meta.to_edge_input(file_id, rust_path_attr_changed));
     }
     Ok(edge_inputs)
+}
+
+/// Inputs for [`commit_staged`] to atomically publish staged files,
+/// deletions, skipped rows, and dependency edges in one `BEGIN IMMEDIATE`
+/// transaction.
+pub(super) struct StagedCommitInputs<'a> {
+    pub(super) expected_current: Option<&'a str>,
+    pub(super) parser_pack_version: &'a str,
+    pub(super) deletions: &'a [String],
+    pub(super) skipped: &'a [SkippedRecord],
+    pub(super) discovered_paths: &'a HashSet<String>,
+    pub(super) unrepresentable_paths: &'a HashSet<Vec<u8>>,
+    pub(super) staging: Option<StagingDb>,
+    pub(super) staged_metas: &'a [StagedFileEdgeMeta],
+    pub(super) deadline: Option<&'a Deadline>,
+}
+
+/// Runs the atomic `BEGIN IMMEDIATE` revision commit sequence: baseline CAS
+/// check, prior Rust `#[path]` state capture, deletions, staged file copy,
+/// skipped-file upserts, `unrepresentable_paths` replacement, edge resolution,
+/// and `is_current` flip.
+pub(super) fn commit_staged(
+    connection: &mut Connection,
+    inputs: StagedCommitInputs<'_>,
+    resolve_scope: impl FnOnce(&Transaction<'_>) -> Result<EdgeChangeScope, RevisionError>,
+) -> Result<String, RevisionError> {
+    let StagedCommitInputs {
+        expected_current,
+        parser_pack_version,
+        deletions,
+        skipped,
+        discovered_paths,
+        unrepresentable_paths,
+        staging,
+        staged_metas,
+        deadline,
+    } = inputs;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    assert_baseline(&tx, expected_current)?;
+    let scope = resolve_scope(&tx)?;
+    let (revision_db_id, revision_id) = insert_revision_row(&tx, parser_pack_version)?;
+    let removed_or_skipped = deletions
+        .iter()
+        .map(String::as_str)
+        .chain(skipped.iter().map(|s| s.relative_path.as_str()));
+    let prior_rust_paths =
+        collect_prior_rust_path_state(&tx, removed_or_skipped, staged_metas, deadline)?;
+    apply_deletions(&tx, deletions, deadline)?;
+
+    let edge_inputs = match staging.as_ref() {
+        Some(staging_db) => copy_staged_files_to_tx(
+            &tx,
+            staging_db,
+            staged_metas,
+            revision_db_id,
+            &prior_rust_paths.changed_staged_seqs,
+            deadline,
+        )?,
+        None => Vec::new(),
+    };
+    drop(staging);
+
+    check_deadline(deadline)?;
+    upsert_skipped_files(&tx, skipped, revision_db_id, deadline)?;
+    replace_unrepresentable_paths_in_tx(&tx, unrepresentable_paths)?;
+    finish_edges_and_flip(
+        &tx,
+        &edge_inputs,
+        discovered_paths,
+        &scope,
+        &prior_rust_paths.invalidation,
+        revision_db_id,
+        deadline,
+    )?;
+
+    tx.commit()?;
+    Ok(revision_id)
 }
 
 /// Publishes one revision atomically from in-memory [`FileRecord`]s (test helper).
@@ -230,48 +304,33 @@ pub(super) fn publish_revision(
         staging_tx.commit()?;
     }
 
-    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    assert_baseline(&tx, expected_current)?;
-    let scope = scope_for_test_inputs(&tx, upserts, deletions, re_resolve_unresolved)?;
-    let (revision_db_id, revision_id) = insert_revision_row(&tx, parser_pack_version)?;
-    let removed_or_skipped = deletions
-        .iter()
-        .map(String::as_str)
-        .chain(skipped.iter().map(|s| s.relative_path.as_str()));
-    let prior_rust_paths =
-        collect_prior_rust_path_state(&tx, removed_or_skipped, &staged_metas, deadline)?;
-    apply_deletions(&tx, deletions, deadline)?;
-
-    let edge_inputs = copy_staged_files_to_tx(
-        &tx,
-        &staging,
-        &staged_metas,
-        revision_db_id,
-        &prior_rust_paths.changed_staged_seqs,
-        deadline,
-    )?;
-    drop(staging);
-
-    check_deadline(deadline)?;
-    upsert_skipped_files(&tx, skipped, revision_db_id, deadline)?;
-    replace_unrepresentable_paths_in_tx(&tx, unrepresentable_paths)?;
-    finish_edges_and_flip(
-        &tx,
-        &edge_inputs,
-        discovered_paths,
-        &scope,
-        &prior_rust_paths.invalidation,
-        revision_db_id,
-        deadline,
-    )?;
-
-    tx.commit()?;
-    Ok(revision_id)
+    commit_staged(
+        connection,
+        StagedCommitInputs {
+            expected_current,
+            parser_pack_version,
+            deletions,
+            skipped,
+            discovered_paths,
+            unrepresentable_paths,
+            staging: Some(staging),
+            staged_metas: &staged_metas,
+            deadline,
+        },
+        |tx| {
+            Ok(scope_for_test_inputs(
+                tx,
+                upserts,
+                deletions,
+                re_resolve_unresolved,
+            )?)
+        },
+    )
 }
 
 /// Resolves edges against the transaction's complete `files` table and
 /// `discovered_paths`, then flips `is_current` to `revision_db_id`.
-pub(super) fn finish_edges_and_flip(
+fn finish_edges_and_flip(
     tx: &Transaction<'_>,
     edge_inputs: &[UpsertedEdgeInput],
     discovered_paths: &HashSet<String>,
@@ -299,7 +358,7 @@ pub(super) fn finish_edges_and_flip(
 }
 
 /// Inserts the revision row and stamps its derived `revision_id`.
-pub(super) fn insert_revision_row(
+fn insert_revision_row(
     tx: &Transaction<'_>,
     parser_pack_version: &str,
 ) -> Result<(i64, String), RevisionError> {
@@ -324,7 +383,7 @@ pub(super) fn insert_revision_row(
 
 /// Deletes removed files; their evidence and outgoing edges cascade via
 /// foreign keys while inbound edges survive as `Unresolved`.
-pub(super) fn apply_deletions(
+fn apply_deletions(
     tx: &Transaction<'_>,
     deletions: &[String],
     deadline: Option<&Deadline>,
@@ -355,7 +414,7 @@ pub(super) fn apply_deletions(
 
 /// Writes every skipped file's existence row inside `tx`, clearing any prior
 /// content, evidence, and outgoing edges.
-pub(super) fn upsert_skipped_files(
+fn upsert_skipped_files(
     tx: &Transaction<'_>,
     records: &[SkippedRecord],
     revision_db_id: i64,
@@ -426,7 +485,7 @@ fn upsert_skipped_file(
 
 /// Replaces the persisted set of discovered non-UTF-8 paths inside an active
 /// revision transaction after the CAS baseline check has succeeded.
-pub(super) fn replace_unrepresentable_paths_in_tx(
+fn replace_unrepresentable_paths_in_tx(
     tx: &Transaction<'_>,
     paths: &HashSet<Vec<u8>>,
 ) -> Result<(), rusqlite::Error> {
@@ -462,10 +521,7 @@ pub(super) fn stored_unrepresentable_paths(
 }
 
 /// Flips the `is_current` pointer last — clear the old current, set this revision.
-pub(super) fn flip_current_revision(
-    tx: &Transaction<'_>,
-    revision_db_id: i64,
-) -> Result<(), RevisionError> {
+fn flip_current_revision(tx: &Transaction<'_>, revision_db_id: i64) -> Result<(), RevisionError> {
     tx.execute(
         "UPDATE revisions SET is_current = 0 WHERE is_current = 1",
         [],
@@ -498,7 +554,7 @@ pub(crate) fn current_revision_row(
         .optional()
 }
 
-pub(super) fn assert_baseline(
+fn assert_baseline(
     tx: &Transaction<'_>,
     expected_current: Option<&str>,
 ) -> Result<(), RevisionError> {

@@ -9,8 +9,8 @@
 //! processes an entire slice as one chunk on the same implementation.
 
 use super::discovery::{DiscoveredFile, WalkedFile};
+use super::publish;
 use super::publish::PublishError;
-use super::publish_log;
 use crate::util::{Deadline, MAX_CONCURRENT_BLOCKING_OPS, lock};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -264,12 +264,10 @@ impl Batch {
         self.error_flag.store(true, Ordering::Release);
         match lock(&self.error_slot, "file_pool_error_slot") {
             Ok(mut slot) if slot.is_none() => *slot = Some(error),
-            Ok(_) => publish_log::warn_discarded_worker_error(self.pass.operation, &error, None),
-            Err(poisoned) => publish_log::warn_discarded_worker_error(
-                self.pass.operation,
-                &error,
-                Some(&poisoned),
-            ),
+            Ok(_) => publish::warn_discarded_worker_error(self.pass.operation, &error, None),
+            Err(poisoned) => {
+                publish::warn_discarded_worker_error(self.pass.operation, &error, Some(&poisoned));
+            }
         }
     }
 

@@ -9,12 +9,9 @@ mod generic_imports;
 mod normalize;
 mod parse_worker;
 mod rust_bindings;
-mod rust_comment;
 mod rust_doc;
 mod rust_items;
 mod rust_mod_paths;
-mod rust_path_attr;
-mod rust_visibility;
 mod sql;
 
 /// How deep SlugAudit's own tree walkers descend before they stop.

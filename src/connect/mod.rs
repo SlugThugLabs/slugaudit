@@ -3,29 +3,26 @@
 mod agent_probe;
 mod agents;
 mod cli;
-mod config_atomic;
 mod config_file;
-mod config_probe;
-mod disconnect;
 mod error;
 mod exec;
 mod guidance;
 mod interactive;
 mod jsonc;
 mod registry_types;
-pub(crate) mod run;
 
 pub use agent_probe::{Detection, ProbeFailure, detected_agents};
 pub use agents::{AGENTS, find_agent};
+pub(crate) use cli::run_bounded;
 pub use config_file::has_slugaudit;
-pub use disconnect::disconnect_agent;
 pub use error::ConnectError;
-pub use exec::{ConnectRoute, DisconnectOutcome, connect_agent};
+pub use exec::{ConnectRoute, DisconnectOutcome, connect_agent, disconnect_agent};
 pub(crate) use guidance::other_agent_instructions;
 pub use interactive::{run_connect_interactive, run_disconnect_interactive};
 pub use registry_types::{AgentDef, ConfigPath, ConfigShape, Dialect, Evidence, Strategy};
 
-use crate::install::{config_home, running_binary, slugaudit_dir};
+pub(crate) use crate::install::prefer_slugthug_binary;
+use crate::install::{config_home, running_binary};
 use std::path::{Path, PathBuf};
 
 /// Looks up `name` in the agent registry or returns [`ConnectError::UnknownAgent`].
@@ -65,22 +62,6 @@ pub fn run_disconnect(agent_name: Option<&str>) -> Result<(), ConnectError> {
         Some(name) => disconnect_one(require_agent(name)?),
         None => run_disconnect_interactive(),
     }
-}
-
-/// The stable installed binary when one exists, else `current`.
-///
-/// # Errors
-///
-/// A stat failure on the installed path is returned rather than read as
-/// "not installed", which would register a possibly temporary `current`.
-pub(crate) fn prefer_slugthug_binary(current: &Path) -> Result<PathBuf, std::io::Error> {
-    if let Some(slugaudit) = slugaudit_dir() {
-        let candidate = slugaudit.join(crate::install::INSTALLED_BINARY_NAME);
-        if candidate.try_exists()? {
-            return Ok(candidate);
-        }
-    }
-    Ok(current.to_path_buf())
 }
 
 /// Maps the running-binary lookup onto the connect error, keeping the I/O

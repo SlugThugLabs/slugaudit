@@ -6,10 +6,7 @@
 //! when the body holds statements or items). All coordinates are mapped back to
 //! the original source; synthetic scaffolding is never emitted.
 
-use super::{
-    CallSite, Caller, call_item, callee_node, caller_below, caller_text, named_children,
-    qualified_callee, simple_name,
-};
+use super::{CallSite, Caller, call_item, callee_node, caller_below, caller_text, named_children};
 use crate::evidence::{NodeError, WalkInput, deadline_spent, node_text};
 use crate::model::{EvidenceItem, EvidenceOrigin, PositionOverflow};
 use crate::parse::budget::{Parsed, parse_within};
@@ -396,11 +393,7 @@ fn emit_call_row(
     let Some(callee) = callee_node(node, macro_call) else {
         return Ok(None);
     };
-    let callee_text = node_text(wrapped, callee.start_byte(), callee.end_byte())?;
-    let name = match simple_name(callee, wrapped)? {
-        Some(name) => name,
-        None => callee_text.trim_end_matches('!').to_owned(),
-    };
+    let (callee_text, callee_name, qualified) = super::callee_parts(callee, wrapped)?;
     let call_span = crate::evidence::checked_span(
         (start, end),
         input.lines.position(start)?,
@@ -410,9 +403,9 @@ fn emit_call_row(
     let site = CallSite {
         language: "rust",
         origin: EvidenceOrigin::RustCallWalker,
-        qualified: qualified_callee(callee, wrapped)?,
-        callee_text: callee_text.to_owned(),
-        callee_name: name,
+        qualified,
+        callee_text,
+        callee_name,
         caller: caller_text(enclosing)?,
         macro_call,
         span: call_span,

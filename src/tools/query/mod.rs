@@ -1,6 +1,5 @@
 pub(in crate::tools) mod clip;
 pub(in crate::tools) mod exec;
-mod json_text;
 mod page_builder;
 mod sql;
 pub(in crate::tools) mod value;
@@ -95,7 +94,6 @@ pub fn query(
     sink: &dyn crate::progress::ProgressSink,
     manager: &sync::SourceSyncManager,
 ) -> Result<Json<QueryResponse>, ErrorData> {
-    request.0.legacy_paging.refuse()?;
     validate_entry(&request.0)?;
     let limits = match (&request.0.cursor, &request.0.path) {
         (None, Some(path)) => super::resolve_limits(path)?,
@@ -114,10 +112,8 @@ pub(super) fn query_with_limits(
         path,
         cursor,
         page_bytes,
-        legacy_paging,
         ..
     } = &request.0;
-    legacy_paging.refuse()?;
     let trimmed = validate_query_request(request, limits)?;
     let paging = page_request(cursor.as_deref(), path.as_deref(), sink)?;
     let page = PageSize::resolve(*page_bytes, limits)?;
@@ -147,6 +143,7 @@ pub(super) fn query_with_limits(
 }
 
 fn validate_entry(request: &QueryRequest) -> Result<(), ErrorData> {
+    request.legacy_paging.refuse()?;
     if request.cursor.is_none() {
         check_optional_path_bytes(request.path.as_deref())?;
     }
@@ -157,12 +154,12 @@ fn validate_query_request<'a>(
     request: &'a Parameters<QueryRequest>,
     limits: &ResourceLimits,
 ) -> Result<&'a str, ErrorData> {
+    validate_entry(&request.0)?;
     let QueryRequest { sql, cursor, .. } = &request.0;
     let trimmed = sql.trim().trim_end_matches(';');
     if cursor.is_some() {
         return Ok(trimmed);
     }
-    validate_entry(&request.0)?;
     if trimmed.is_empty() {
         return Err(invalid_params_with_code(
             "sql must not be empty",

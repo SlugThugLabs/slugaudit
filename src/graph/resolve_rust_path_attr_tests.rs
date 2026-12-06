@@ -2,8 +2,8 @@ use super::*;
 use crate::graph::resolver::ResolutionKind;
 use crate::graph::rust_mod_parents::{
     RustModuleParents, insert_rust_mod_parent_resolved, insert_rust_mod_parent_segments_in_context,
+    resolve_rust_path_attr_segments,
 };
-use crate::graph::rust_path_attr::resolve_rust_path_attr_segments;
 use crate::graph::test_support::paths;
 use crate::graph::{ImportReference, WorkspaceCrates};
 use slugaudit_test_check::{TestResult, ensure, ensure_eq};

@@ -1,15 +1,17 @@
+// slugaudit-line-exception: approved-by=split-judge; reason=Implements the finding_read MCP tool, streaming session findings with live current/stale status and row-0 description clipping.
 //! `finding_read` MCP tool: streams this session's findings with live
 //! `current` / `stale` hash status, byte-cut and cursor-paged via `paginate_rows`.
 
 use super::MAX_FILE_BYTES;
 use super::store::{HashLookup, findings_path_of};
-use super::stored::{StoredFinding, cut_finding_row};
-use crate::store::StoredRow;
+use crate::error_codes::store_error;
+use crate::store::{Cell, Materialize, ResultStoreError, StoredRow};
 use crate::sync;
 use crate::tools::context::internal_error;
 use crate::tools::page::{Completeness, LegacyPaging, Page, PageSize};
 use crate::tools::paginate::{
-    PageRequest, PageSpec, Produced, RowSink, ServedRows, page_request, paginate_rows,
+    CutStep, PageRequest, PageSpec, Produced, RowSink, ServedRows, byte_cut_step, page_request,
+    paginate_rows,
 };
 use crate::tools::{check_bytes_limit, check_optional_path_bytes, resolve_limits};
 use rmcp::ErrorData;
@@ -205,4 +207,133 @@ fn produce(
         rows.push(&StoredFinding { entry })?;
     }
     Ok(())
+}
+
+struct StoredFinding {
+    entry: FindingReadEntry,
+}
+
+impl Materialize for StoredFinding {
+    fn columns() -> &'static [&'static str] {
+        &[
+            "id",
+            "path",
+            "line_start",
+            "line_end",
+            "severity",
+            "category",
+            "title",
+            "description",
+            "status",
+            "source_hash",
+        ]
+    }
+
+    fn to_values(&self) -> Vec<Cell> {
+        let entry = &self.entry;
+        vec![
+            Cell::Int(entry.id),
+            Cell::Text(entry.path.clone()),
+            Cell::Int(i64::from(entry.line_start)),
+            Cell::Int(i64::from(entry.line_end)),
+            Cell::Text(entry.severity.clone()),
+            Cell::Text(entry.category.clone()),
+            Cell::Text(entry.title.clone()),
+            Cell::Text(entry.description.clone()),
+            Cell::Text(entry.status.clone()),
+            Cell::Text(entry.source_hash.clone()),
+        ]
+    }
+
+    fn from_values(values: &[Cell]) -> Result<Self, ResultStoreError> {
+        const LAYOUT: ResultStoreError = ResultStoreError::Invalid {
+            reason: "finding_read row layout",
+        };
+        let [
+            Cell::Int(id),
+            path,
+            line_start,
+            line_end,
+            severity,
+            category,
+            title,
+            description,
+            status,
+            source_hash,
+        ] = values
+        else {
+            return Err(LAYOUT);
+        };
+        Ok(Self {
+            entry: FindingReadEntry {
+                id: *id,
+                path: path.as_text().ok_or(LAYOUT)?.to_owned(),
+                line_start: line_start.as_u32().ok_or(LAYOUT)?,
+                line_end: line_end.as_u32().ok_or(LAYOUT)?,
+                severity: severity.as_text().ok_or(LAYOUT)?.to_owned(),
+                category: category.as_text().ok_or(LAYOUT)?.to_owned(),
+                title: title.as_text().ok_or(LAYOUT)?.to_owned(),
+                description: description.as_text().ok_or(LAYOUT)?.to_owned(),
+                detail_clipped: false,
+                status: status.as_text().ok_or(LAYOUT)?.to_owned(),
+                source_hash: source_hash.as_text().ok_or(LAYOUT)?.to_owned(),
+            },
+        })
+    }
+}
+
+fn cut_finding_row(
+    row: &StoredRow,
+    taken: usize,
+    bytes_so_far: usize,
+    budget: usize,
+) -> Result<CutStep<FindingReadEntry>, ErrorData> {
+    let mut entry = StoredFinding::from_values(&row.cells)
+        .map_err(|e| store_error(&e))?
+        .entry;
+    let mut size = serialized_len(&entry)?;
+    if taken == 0 && size > budget {
+        clip_description(&mut entry, budget)?;
+        size = serialized_len(&entry)?;
+        return Ok(CutStep::Keep {
+            row: entry,
+            bytes: size,
+        });
+    }
+    Ok(byte_cut_step(entry, size, taken, bytes_so_far, budget))
+}
+
+fn clip_description(entry: &mut FindingReadEntry, budget: usize) -> Result<(), ErrorData> {
+    entry.detail_clipped = false;
+    if serialized_len(entry)? <= budget {
+        return Ok(());
+    }
+    let chars: Vec<char> = entry.description.chars().collect();
+    if chars.is_empty() {
+        return Ok(());
+    }
+    entry.detail_clipped = true;
+    let mut low = 0usize;
+    let mut over = chars.len();
+    let mut fits_prefix = |len: usize| -> Result<bool, ErrorData> {
+        entry.description = chars.iter().take(len).collect();
+        Ok(serialized_len(entry)? <= budget)
+    };
+    while low.midpoint(over) > low {
+        let mid = low.midpoint(over);
+        if fits_prefix(mid)? {
+            low = mid;
+        } else {
+            over = mid;
+        }
+    }
+    if !fits_prefix(low)? {
+        entry.description.clear();
+    }
+    Ok(())
+}
+
+fn serialized_len(entry: &FindingReadEntry) -> Result<usize, ErrorData> {
+    crate::util::serialized_len(entry)
+        .map_err(|error| internal_error("measuring a session finding's response size", error))
 }

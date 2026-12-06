@@ -2,18 +2,23 @@
 //! Incremental blast-radius classification and affected-dependent ID collection
 //! for `dependency_edges` re-resolution inside a revision commit transaction.
 
-use super::manifest::{ChangeStatus, FileChange};
-use super::revision_graph_context::LazyGraphContext;
-use super::revision_rust_dependents::collect_external_rust_dependents;
+use super::publish_diff::{ChangeStatus, FileChange};
+use super::revision_edges::LazyGraphContext;
+use super::revision_rust_dependents::{
+    collect_external_rust_dependents, collect_shadowed_workspace_dependents,
+};
 use super::revision_rust_meta::is_rust_path;
-use super::revision_rust_shadowing::collect_shadowed_workspace_dependents;
-use super::revision_rust_siblings::collect_sibling_dependents;
-use super::revision_rust_targets::collect_named_target_dependents;
-use super::revision_super_scope::collect_rust_dependents;
-use super::rust_super_paths::RustScopeView;
-use crate::graph::{RustModuleParents, WorkspaceCrates};
+use super::revision_super_scope::{RustScopeView, collect_rust_dependents};
+use crate::graph::resolver::parent_dir;
+use crate::graph::{
+    NAMED_TARGET_DIRS, RustModuleParents, WorkspaceCrates, file_stem, join_dir_file,
+    strip_raw_ident,
+};
 use rusqlite::{OptionalExtension, Transaction, params};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::Path;
+
+pub(super) const RUST_ROOT_FILES: [&str; 3] = ["mod.rs", "lib.rs", "main.rs"];
 
 pub(super) fn is_cargo_toml_path(relative_path: &str) -> bool {
     relative_path == "Cargo.toml" || relative_path.ends_with("/Cargo.toml")
@@ -242,4 +247,215 @@ fn collect_rust_ids<'a>(
         }
     }
     Ok(inserted)
+}
+
+fn collect_sibling_dependents(
+    tx: &Transaction<'_>,
+    path_to_id: &HashMap<String, i64>,
+    workspace_crates: &WorkspaceCrates,
+    added_rust_paths: &[String],
+    deleted_rust_paths: &[String],
+    out: &mut BTreeSet<i64>,
+) -> Result<(), rusqlite::Error> {
+    let mut sibling_ids = BTreeSet::new();
+    for path in added_rust_paths.iter().chain(deleted_rust_paths.iter()) {
+        for counterpart in rust_sibling_counterparts(path) {
+            if let Some(&id) = path_to_id.get(&counterpart) {
+                sibling_ids.insert(id);
+            }
+        }
+    }
+    collect_sibling_importers(tx, &sibling_ids, out)?;
+    collect_deleted_lib_root_importers(tx, workspace_crates, deleted_rust_paths, out)
+}
+
+fn is_crate_lib_root(deleted_path: &str, workspace_crates: &WorkspaceCrates) -> bool {
+    if Path::new(deleted_path).file_name().and_then(|n| n.to_str()) == Some("lib.rs") {
+        return true;
+    }
+    workspace_crates.is_lib_root(deleted_path)
+}
+
+fn collect_deleted_lib_root_importers(
+    tx: &Transaction<'_>,
+    workspace_crates: &WorkspaceCrates,
+    deleted_rust_paths: &[String],
+    out: &mut BTreeSet<i64>,
+) -> Result<(), rusqlite::Error> {
+    let mut lib_dirs = BTreeSet::new();
+    for path in deleted_rust_paths {
+        if is_crate_lib_root(path, workspace_crates) {
+            lib_dirs.insert(parent_dir(path));
+        }
+    }
+    if lib_dirs.is_empty() {
+        return Ok(());
+    }
+    if lib_dirs.contains("") {
+        return collect_ids_query(
+            tx,
+            "SELECT DISTINCT de.from_file_id \
+             FROM dependency_edges de \
+             JOIN files f ON f.id = de.from_file_id \
+             WHERE f.language = 'rust' AND de.to_file_id IS NOT NULL",
+            out,
+        );
+    }
+    let mut stmt = tx.prepare_cached(
+        "SELECT DISTINCT de.from_file_id \
+         FROM dependency_edges de \
+         JOIN files f ON f.id = de.from_file_id \
+         JOIN files t ON t.id = de.to_file_id \
+         WHERE f.language = 'rust' AND instr(t.path, ?1) = 1",
+    )?;
+    for dir in lib_dirs {
+        let prefix = format!("{dir}/");
+        for row in stmt.query_map(params![prefix], |row| row.get::<_, i64>(0))? {
+            out.insert(row?);
+        }
+    }
+    Ok(())
+}
+
+fn collect_sibling_importers(
+    tx: &Transaction<'_>,
+    sibling_ids: &BTreeSet<i64>,
+    out: &mut BTreeSet<i64>,
+) -> Result<(), rusqlite::Error> {
+    if sibling_ids.is_empty() {
+        return Ok(());
+    }
+    let mut stmt = tx.prepare_cached(
+        "SELECT DISTINCT de.from_file_id \
+         FROM dependency_edges de \
+         JOIN files f ON f.id = de.from_file_id \
+         WHERE f.language = 'rust' AND de.to_file_id = ?1",
+    )?;
+    for &sib_id in sibling_ids {
+        for row in stmt.query_map(params![sib_id], |row| row.get::<_, i64>(0))? {
+            out.insert(row?);
+        }
+    }
+    Ok(())
+}
+
+fn rust_sibling_counterparts(path: &str) -> Vec<String> {
+    let p = Path::new(path);
+    let Some(file_name) = p.file_name().and_then(|n| n.to_str()) else {
+        return Vec::new();
+    };
+    let stem = file_stem(path);
+    if stem.is_empty() {
+        return Vec::new();
+    }
+    let parent = parent_dir(path);
+    let mut out = Vec::new();
+    if matches!(stem.as_str(), "mod" | "lib" | "main") {
+        if !parent.is_empty() {
+            out.push(format!("{parent}.rs"));
+            for other in RUST_ROOT_FILES {
+                if other != file_name {
+                    out.push(join_dir_file(&parent, other));
+                }
+            }
+        }
+    } else {
+        let clean_stem = strip_raw_ident(&stem);
+        for dir_stem in [stem.as_str(), clean_stem] {
+            if !dir_stem.is_empty() {
+                let mod_dir = join_dir_file(&parent, dir_stem);
+                for root_file in RUST_ROOT_FILES {
+                    let candidate = format!("{mod_dir}/{root_file}");
+                    if !out.contains(&candidate) {
+                        out.push(candidate);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn collect_named_target_dependents(
+    tx: &Transaction<'_>,
+    path_to_id: &HashMap<String, i64>,
+    view: &RustScopeView<'_>,
+    added_rust_paths: &[String],
+    deleted_rust_paths: &[String],
+    out: &mut BTreeSet<i64>,
+) -> Result<(), rusqlite::Error> {
+    let target_dir_prefixes: Vec<String> = added_rust_paths
+        .iter()
+        .chain(deleted_rust_paths.iter())
+        .filter_map(|path| named_target_main_dir_prefix(path))
+        .collect();
+    collect_named_target_dir_rust_files(tx, path_to_id, view, &target_dir_prefixes, out)
+}
+
+fn collect_named_target_dir_rust_files(
+    tx: &Transaction<'_>,
+    path_to_id: &HashMap<String, i64>,
+    view: &RustScopeView<'_>,
+    target_dir_prefixes: &[String],
+    out: &mut BTreeSet<i64>,
+) -> Result<(), rusqlite::Error> {
+    if target_dir_prefixes.is_empty() {
+        return Ok(());
+    }
+    let mut is_rust_stmt = tx
+        .prepare_cached("SELECT EXISTS(SELECT 1 FROM files WHERE id = ?1 AND language = 'rust')")?;
+    for (path, &id) in path_to_id {
+        if !out.contains(&id)
+            && is_rust_path(path)
+            && path_matches_named_target_prefixes(path, target_dir_prefixes, view)
+            && is_rust_stmt.query_row(params![id], |row| row.get::<_, bool>(0))?
+        {
+            out.insert(id);
+        }
+    }
+    Ok(())
+}
+
+fn path_matches_named_target_prefixes(
+    path: &str,
+    target_dir_prefixes: &[String],
+    view: &RustScopeView<'_>,
+) -> bool {
+    if target_dir_prefixes
+        .iter()
+        .any(|prefix| path.starts_with(prefix.as_str()))
+    {
+        return true;
+    }
+    if view.rust_parents.is_empty() {
+        return false;
+    }
+    let anchor = crate::graph::root_declaring_file(
+        path,
+        view.rust_parents,
+        view.known_paths,
+        view.workspace_crates,
+    );
+    target_dir_prefixes
+        .iter()
+        .any(|prefix| anchor.starts_with(prefix.as_str()))
+}
+
+fn named_target_main_dir_prefix(path: &str) -> Option<String> {
+    let file_name = Path::new(path).file_name().and_then(|n| n.to_str())?;
+    if file_name != "main.rs" {
+        return None;
+    }
+    let dir = parent_dir(path);
+    let (target_parent, seg) = dir.rsplit_once('/')?;
+    if seg.is_empty() {
+        return None;
+    }
+    let is_target_dir = NAMED_TARGET_DIRS.iter().any(|td| {
+        target_parent == *td
+            || target_parent
+                .strip_suffix(td)
+                .is_some_and(|prefix| prefix.ends_with('/'))
+    });
+    is_target_dir.then(|| format!("{dir}/"))
 }

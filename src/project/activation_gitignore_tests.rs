@@ -3,6 +3,7 @@
 //! already active, and reports unreadable/oversized files without failing enable.
 
 use super::*;
+use crate::project::gitignore::{GITIGNORE_FILE, GitignoreOutcome, ensure_gitignore};
 
 fn enabled_root(directory: &tempfile::TempDir) -> TestResult<ProjectRoot> {
     let root = ProjectRoot::resolve(directory.path()).check("valid root")?;

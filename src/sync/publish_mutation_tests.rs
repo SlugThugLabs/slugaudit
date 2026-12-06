@@ -41,7 +41,7 @@ fn is_retryable_is_true_only_for_the_two_documented_race_hazards() -> TestResult
 
 #[test]
 fn sample_all_rejects_strictly_over_the_byte_limit_not_at_or_under_it() -> TestResult {
-    use crate::sync::sample_batch::{Pass2ChunkContext, run_pass2_chunks};
+    use crate::sync::sample::{Pass2ChunkContext, run_pass2_chunks};
     use std::collections::HashMap;
     use std::sync::atomic::AtomicU64;
 

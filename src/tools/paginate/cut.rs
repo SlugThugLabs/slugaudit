@@ -1,9 +1,9 @@
 //! Row-cutting state machine (`RowCutter`), byte-budget policy, raw-row
 //! `StoredRow` normalization, and [`ServedRows`] assembly for `paginate`.
 
-use super::context::internal_error;
-use super::page::{Completeness, Page, PageLimit};
 use crate::store::{Cell, NonFinite, StoredRow};
+use crate::tools::context::internal_error;
+use crate::tools::page::{Completeness, Page, PageLimit};
 use rmcp::ErrorData;
 
 /// Decision returned by a tool's single-decode row-cut closure in `paginate_rows`.
@@ -126,8 +126,8 @@ where
     pub(super) fn into_served<E>(self, meta: ServedMeta<E>) -> ServedRows<R, E> {
         let more_pages = meta.cursor.is_some();
         let partial_limit = match &meta.completeness {
-            crate::tools::page::Completeness::Partial { limited_by, .. } => Some(*limited_by),
-            crate::tools::page::Completeness::Complete => None,
+            Completeness::Partial { limited_by, .. } => Some(*limited_by),
+            Completeness::Complete => None,
         };
         let complete = !more_pages && partial_limit.is_none();
         let limited_by = if more_pages {
@@ -188,18 +188,13 @@ pub(super) fn stored_row_from_raw(ord: u64, raw: &[Cell]) -> StoredRow {
     let mut nonfinite = Vec::new();
     for (index, cell) in raw.iter().enumerate() {
         match cell {
-            Cell::Real(value) if value.is_nan() => {
-                nonfinite.push((index, NonFinite::NaN));
-                cells.push(Cell::Null);
-            }
             Cell::Real(value) => {
-                if value.is_infinite() {
-                    let mark = if value.is_sign_positive() {
-                        NonFinite::Infinity
-                    } else {
-                        NonFinite::NegInfinity
-                    };
+                if let Some(mark) = NonFinite::of(*value) {
                     nonfinite.push((index, mark));
+                    if matches!(mark, NonFinite::NaN) {
+                        cells.push(Cell::Null);
+                        continue;
+                    }
                 }
                 cells.push(Cell::Real(*value));
             }

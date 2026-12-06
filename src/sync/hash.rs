@@ -1,8 +1,16 @@
+// slugaudit-line-exception: approved-by=split-judge; reason=Performs bounded single-pass BLAKE3 stream hashing, binary NUL-byte sniffing, and stat-derived identity generation.
 //! Bounded BLAKE3 content hashing, single-pass binary sniffing, manifest
 //! digests, and stat-derived identities for skipped files.
 
-use super::discovery::{BINARY_SNIFF_BYTES, FileKind};
+use super::discovery::{
+    BINARY_SNIFF_BYTES, DiscoveredFile, DiscoveryError, FileKind, SkippedFile, WalkedFile,
+    is_vanished,
+};
+use super::file_pool::{self, Pass};
+use super::publish::PublishError;
+use super::revision::{SKIP_REASON_OVERSIZE, SKIP_REASON_UNREADABLE};
 use crate::model::SourceIdentity;
+use crate::util::Deadline;
 use std::cell::RefCell;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -162,7 +170,7 @@ pub(crate) fn hash_reader(
 
 /// Opens `absolute_path` once as a regular nonblocking file and simultaneously
 /// classifies binary vs. text and computes its bounded BLAKE3 content hash.
-pub(super) fn sniff_and_hash_file(
+fn sniff_and_hash_file(
     relative_path: &str,
     absolute_path: &Path,
     max_bytes: u64,
@@ -243,3 +251,82 @@ mod tests;
 #[cfg(test)]
 #[path = "hash_io_tests.rs"]
 mod io_tests;
+
+#[cfg(test)]
+#[path = "hash_batch_tests.rs"]
+mod batch_tests;
+
+const HASH_PASS: Pass = Pass {
+    operation: "hash_batch",
+    activity: "hashing",
+};
+
+enum WalkHashed {
+    Classified(DiscoveredFile, SourceIdentity),
+    Skipped(SkippedFile),
+}
+
+/// Output of Pass 1 single-open binary sniffing and BLAKE3 stream hashing.
+#[cfg_attr(test, derive(Debug))]
+pub(crate) struct SniffedWalk {
+    pub(crate) discovered: Vec<DiscoveredFile>,
+    pub(crate) identities: Vec<SourceIdentity>,
+    pub(crate) skips: Vec<SkippedFile>,
+}
+
+/// Opens each walked regular file once on the bounded worker pool to both
+/// classify binary vs. text and stream-hash its content up to `max_file_bytes`.
+pub(super) fn sniff_and_hash_walked(
+    walked: &[WalkedFile],
+    max_file_bytes: u64,
+    deadline: &Deadline,
+) -> Result<SniffedWalk, PublishError> {
+    let outcomes = file_pool::run(walked, deadline, HASH_PASS, |_, file| {
+        sniff_and_hash_one(file, max_file_bytes)
+    })?;
+    let mut discovered = Vec::with_capacity(outcomes.len());
+    let mut identities = Vec::with_capacity(outcomes.len());
+    let mut skips = Vec::new();
+    for outcome in outcomes {
+        match outcome {
+            WalkHashed::Classified(file, identity) => {
+                discovered.push(file);
+                identities.push(identity);
+            }
+            WalkHashed::Skipped(skip) => skips.push(skip),
+        }
+    }
+    Ok(SniffedWalk {
+        discovered,
+        identities,
+        skips,
+    })
+}
+
+fn sniff_and_hash_one(file: &WalkedFile, max_file_bytes: u64) -> Result<WalkHashed, PublishError> {
+    match sniff_and_hash_file(&file.relative_path, &file.absolute_path, max_file_bytes) {
+        Ok((kind, identity)) => Ok(WalkHashed::Classified(
+            DiscoveredFile {
+                relative_path: file.relative_path.clone(),
+                absolute_path: file.absolute_path.clone(),
+                kind,
+            },
+            identity,
+        )),
+        Err(error @ HashError::TooLarge { .. }) => Ok(WalkHashed::Skipped(SkippedFile {
+            absolute_path: file.absolute_path.clone(),
+            reason: error.to_string(),
+            code: SKIP_REASON_OVERSIZE,
+        })),
+        Err(HashError::Read { source, .. }) if is_vanished(&source) => {
+            Err(PublishError::ChangedDuringSample {
+                path: file.relative_path.clone(),
+            })
+        }
+        Err(HashError::Read { path, source }) => Ok(WalkHashed::Skipped(SkippedFile {
+            absolute_path: file.absolute_path.clone(),
+            reason: DiscoveryError::Read { path, source }.to_string(),
+            code: SKIP_REASON_UNREADABLE,
+        })),
+    }
+}

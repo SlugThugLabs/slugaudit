@@ -64,7 +64,7 @@ fn from_env_uses_defaults_when_no_vars_are_set() -> TestResult {
         let host = crate::model::detect_system_memory().check("this host reports its memory")?;
         ensure_eq(
             &limits.max_file_bytes,
-            &crate::model::profile::adaptive_limits(host).max_file_bytes,
+            &crate::model::adaptive_limits(host).max_file_bytes,
             "unset environment variables resolve to the adaptive host baseline",
         )?;
         Ok(())

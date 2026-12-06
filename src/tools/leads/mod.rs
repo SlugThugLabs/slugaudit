@@ -1,12 +1,8 @@
 //! `leads` — model-defined, weighted mechanical observations about an indexed project.
 
-mod coverage;
 pub(in crate::tools) mod custom;
-pub(in crate::tools) mod mechanics;
 mod overview;
-pub(in crate::tools) mod page;
-mod produce;
-mod ranking;
+pub(in crate::tools) mod produce;
 mod stored;
 mod types;
 
@@ -20,10 +16,10 @@ use super::{MAX_CURSOR_BYTES, check_bytes_limit, check_optional_path_bytes};
 use crate::model::ResourceLimits;
 use crate::progress::ProgressSink;
 use crate::sync;
-use mechanics::resolve_selected;
-use page::Cut;
+use produce::{Scope, resolve_selected};
 use rmcp::ErrorData;
 use rmcp::handler::server::wrapper::{Json, Parameters};
+use stored::{Cut, page};
 pub use types::{
     CompactLeadRow, FileCount, LeadMode, LeadRow, LeadRows, LeadSort, LeadsRequest, LeadsResponse,
     MechanicCount, RankedFile,
@@ -137,7 +133,7 @@ fn run_leads(
     };
     let scope = match paging {
         PageRequest::Cursor(_) => None,
-        PageRequest::Fresh { .. } => Some(page::Scope {
+        PageRequest::Fresh { .. } => Some(Scope {
             catalog,
             selected: resolve_selected(request.mechanic.as_deref(), catalog)?,
             mode: request.mode,
@@ -147,7 +143,7 @@ fn run_leads(
             counts_only,
         }),
     };
-    let response = page::page(manager, paging, cut, scope.as_ref())?;
+    let response = page(manager, paging, cut, scope.as_ref())?;
     tracing::info!(
         revision_id = response.page.revision_id,
         row_count = response.page.returned,

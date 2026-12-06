@@ -8,8 +8,9 @@ use super::resolver::{
     unresolved,
 };
 use super::rust_crate_anchor::crate_anchor;
-use super::rust_mod_parent_walk::{SuperParentWalk, walk_super_parents};
-use super::rust_mod_parents::RustModuleParents;
+use super::rust_mod_parents::{
+    RustModuleParents, SuperParentWalk, join_inline_segments, walk_super_parents,
+};
 use super::rust_paths::{
     effective_rust_module_dir, first_resolved, resolve_rust_from_base,
     resolve_workspace_crate_segments, strip_trailing_glob,
@@ -174,7 +175,7 @@ fn resolve_super_with_parents(
         return unresolved();
     };
     if let Some(keep) = inline_segments.len().checked_sub(supers) {
-        let base = super::rust_path_attr::join_inline_segments(
+        let base = join_inline_segments(
             file_mod_dir,
             inline_segments.iter().take(keep).map(String::as_str),
         );
@@ -277,7 +278,7 @@ fn is_multi_target_boundary(
         return true;
     }
     let legacy_path = Path::new(legacy);
-    ["tests", "benches", "examples", "src/bin"]
+    super::rust_crate_anchor::NAMED_TARGET_DIRS
         .iter()
         .any(|dir| legacy_path.ends_with(dir))
 }
@@ -358,10 +359,7 @@ fn resolve_workspace_crate(
         Some((first, after)) => (first.trim(), after.trim()),
         None => (specifier.trim(), ""),
     };
-    let crate_ident = match first_seg.strip_prefix("r#") {
-        Some(stripped) => stripped,
-        None => first_seg,
-    };
+    let crate_ident = super::rust_paths::strip_raw_ident(first_seg);
     let lib_entry = workspace_crates.resolve_crate_ident(importing_relative_path, crate_ident)?;
     let trimmed_rest = strip_trailing_glob(rest);
     if trimmed_rest.is_empty() {
@@ -411,10 +409,7 @@ fn resolve_full(
     let inline_mod_dir = if inline_segments.is_empty() {
         None
     } else {
-        super::rust_path_attr::join_inline_segments(
-            &file_mod_dir,
-            inline_segments.iter().map(String::as_str),
-        )
+        join_inline_segments(&file_mod_dir, inline_segments.iter().map(String::as_str))
     };
 
     if text == "self" || text.starts_with("self::") {

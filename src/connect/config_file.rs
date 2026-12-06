@@ -3,14 +3,11 @@
 //! can parse without destroying comments, and remove it again.
 
 use super::ConnectError;
-pub(super) use super::config_atomic::write_atomic;
-#[cfg(test)]
-pub(super) use super::config_atomic::write_atomic_with;
 use super::guidance;
 use super::jsonc::{has_jsonc_comments, is_jsonc_path, strip_jsonc_comments_and_trailing_commas};
 use super::registry_types::AgentDef;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Reads a client config for detection: `Ok(None)` for an absent file, the
 /// text for a readable one.
@@ -27,6 +24,20 @@ pub(super) fn readable_config(path: &Path) -> std::io::Result<Option<String>> {
     }
 }
 
+fn parse_json_or_jsonc(path: &Path, raw: &str) -> Result<serde_json::Value, serde_json::Error> {
+    let normalized;
+    let text = if is_jsonc_path(path) {
+        normalized = strip_jsonc_comments_and_trailing_commas(raw);
+        &normalized
+    } else {
+        raw
+    };
+    if text.trim().is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    serde_json::from_str(text)
+}
+
 /// True when the JSON/JSONC config at `path` carries a `slugaudit` entry under
 /// any of `keys`; an absent or whitespace-only file has none.
 ///
@@ -39,17 +50,7 @@ pub fn has_slugaudit(path: &Path, keys: &[&str]) -> std::io::Result<bool> {
     let Some(contents) = readable_config(path)? else {
         return Ok(false);
     };
-    let normalized;
-    let json_text = if is_jsonc_path(path) {
-        normalized = strip_jsonc_comments_and_trailing_commas(&contents);
-        &normalized
-    } else {
-        &contents
-    };
-    if json_text.trim().is_empty() {
-        return Ok(false);
-    }
-    let value: serde_json::Value = serde_json::from_str(json_text)
+    let value = parse_json_or_jsonc(path, &contents)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     Ok(keys
         .iter()
@@ -81,20 +82,67 @@ pub(super) fn write_agent_config(
 }
 
 fn parse_config_text(path: &Path, raw: &str) -> Result<serde_json::Value, ConnectError> {
-    let normalized;
-    let text = if is_jsonc_path(path) {
-        normalized = strip_jsonc_comments_and_trailing_commas(raw);
-        &normalized
-    } else {
-        raw
-    };
-    if text.trim().is_empty() {
-        return Ok(serde_json::json!({}));
-    }
-    serde_json::from_str(text).map_err(|source| ConnectError::InvalidConfig {
+    parse_json_or_jsonc(path, raw).map_err(|source| ConnectError::InvalidConfig {
         path: path.to_path_buf(),
         source,
     })
+}
+
+/// The file an atomic write must replace. A config reached through a symlink
+/// (a dotfiles setup) is written through to its target, so the link survives;
+/// a dangling link is refused rather than replaced.
+fn write_destination(path: &Path) -> Result<PathBuf, ConnectError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            fs::canonicalize(path).map_err(ConnectError::Io)
+        }
+        Ok(_) => Ok(path.to_path_buf()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(path.to_path_buf()),
+        Err(error) => Err(ConnectError::Io(error)),
+    }
+}
+
+/// Replaces `path` with `content` through a temp file in the same directory,
+/// preserving permissions and dotfile symlinks.
+pub(super) fn write_atomic(path: &Path, content: &[u8]) -> Result<(), ConnectError> {
+    write_atomic_with(
+        path,
+        content,
+        fs::File::sync_all,
+        crate::util::sync_directory,
+    )
+}
+
+/// Atomic config replacement with durability hooks injected so failure paths
+/// stay deterministically testable.
+#[cfg(test)]
+pub(super) fn write_atomic_with(
+    path: &Path,
+    content: &[u8],
+    sync_file: impl FnOnce(&fs::File) -> std::io::Result<()>,
+    sync_directory: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<(), ConnectError> {
+    let destination = write_destination(path)?;
+    if destination.parent().is_none() {
+        return Err(ConnectError::HomeUnavailable);
+    }
+    crate::util::write_atomic_chunks_with(&destination, &[content], sync_file, sync_directory)
+        .map_err(ConnectError::Io)
+}
+
+#[cfg(not(test))]
+fn write_atomic_with(
+    path: &Path,
+    content: &[u8],
+    sync_file: impl FnOnce(&fs::File) -> std::io::Result<()>,
+    sync_directory: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<(), ConnectError> {
+    let destination = write_destination(path)?;
+    if destination.parent().is_none() {
+        return Err(ConnectError::HomeUnavailable);
+    }
+    crate::util::write_atomic_chunks_with(&destination, &[content], sync_file, sync_directory)
+        .map_err(ConnectError::Io)
 }
 
 fn write_json_atomic(path: &Path, root: &serde_json::Value) -> Result<(), ConnectError> {
@@ -175,3 +223,7 @@ pub(super) fn remove_json_slugaudit(path: &Path, keys: &[&str]) -> Result<bool, 
 #[cfg(test)]
 #[path = "config_file_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "config_atomic_tests.rs"]
+mod atomic_tests;

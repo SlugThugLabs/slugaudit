@@ -5,7 +5,7 @@ use super::WorkspaceCrates;
 use super::resolver::{
     KnownPaths, Resolution, ResolutionKind, normalize_join, parent_dir, pick, unresolved,
 };
-use super::rust_package_root::is_non_stem_crate_root;
+use super::rust_crate_anchor::is_non_stem_crate_root;
 use std::path::Path;
 
 /// File stems that mean "this file *is* its module" rather than "this file
@@ -42,11 +42,19 @@ pub(crate) fn rust_module_dir(relative_path: &str) -> String {
     }
 }
 
+/// Strips a leading `r#` raw-identifier prefix if present.
+pub(crate) fn strip_raw_ident(ident: &str) -> &str {
+    match ident.strip_prefix("r#") {
+        Some(rest) => rest,
+        None => ident,
+    }
+}
+
 /// Context-aware `rustc` module directory: crate-root files (`build.rs`,
 /// `<pkg>/{src/bin,tests,benches,examples}/<name>.rs`, and custom `[lib].path` /
 /// `[[bin]].path` roots) own `parent_dir(relative_path)`, while non-root
 /// submodule files own `<parent>/<stem>`.
-pub(super) fn effective_rust_module_dir(
+pub(crate) fn effective_rust_module_dir(
     relative_path: &str,
     known_paths: &dyn KnownPaths,
     workspace_crates: &WorkspaceCrates,
@@ -187,10 +195,7 @@ fn resolve_rust_path_inner(
 ) -> Resolution {
     let parts: Vec<&str> = segments
         .split("::")
-        .map(|part| match part.strip_prefix("r#") {
-            Some(stripped) => stripped,
-            None => part,
-        })
+        .map(strip_raw_ident)
         .filter(|part| !part.is_empty())
         .collect();
     if parts.is_empty() {

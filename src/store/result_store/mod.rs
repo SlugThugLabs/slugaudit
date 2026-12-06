@@ -14,7 +14,6 @@ mod reader;
 mod registry;
 mod result_file;
 mod store;
-mod sweep;
 mod writer;
 
 #[cfg(test)]
@@ -39,8 +38,8 @@ mod paging_tests;
 pub use cell::{Cell, Materialize, NonFinite, StoredRow, Take};
 pub use cursor::{Cursor, ResultId};
 pub use error::ResultStoreError;
+pub use owner::SweepOutcome;
 pub use reader::PageRead;
 pub use registry::{ClassStats, ResultClass, ResultMeta, StoreStats};
 pub use store::{Clock, ResultStore, ResultStoreLimits};
-pub use sweep::SweepOutcome;
 pub use writer::{ResultHandle, ResultSpec, ResultWriter};

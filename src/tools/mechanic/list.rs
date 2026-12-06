@@ -39,37 +39,30 @@ impl Materialize for MechanicListing {
         const LAYOUT: ResultStoreError = ResultStoreError::Invalid {
             reason: "mechanic listing row layout",
         };
-        let [
-            Cell::Text(id),
-            Cell::Text(language),
-            Cell::Int(weight),
-            Cell::Text(query),
-            Cell::Text(note),
-        ] = values
-        else {
+        let [id, language, weight, query, note] = values else {
             return Err(LAYOUT);
         };
-        let weight = u32::try_from(*weight).map_err(|_| LAYOUT).and_then(|w| {
-            if (1..=MAX_MECHANIC_WEIGHT).contains(&w) {
-                Ok(w)
-            } else {
-                Err(LAYOUT)
-            }
-        })?;
+        let id = id.as_text().ok_or(LAYOUT)?.to_owned();
+        let language = language.as_text().ok_or(LAYOUT)?.to_owned();
+        let weight = weight
+            .as_u32()
+            .filter(|w| (1..=MAX_MECHANIC_WEIGHT).contains(w))
+            .ok_or(LAYOUT)?;
+        let query = query.as_text().ok_or(LAYOUT)?.to_owned();
+        let note = note.as_text().ok_or(LAYOUT)?.to_owned();
         Ok(Self {
-            id: id.clone(),
-            language: language.clone(),
+            id,
+            language,
             weight,
-            query: query.clone(),
-            note: note.clone(),
+            query,
+            note,
         })
     }
 }
 
 /// The serialized JSON size of one listing, the unit `page_bytes` counts.
 fn json_len(listing: &MechanicListing) -> Result<usize, ErrorData> {
-    serde_json::to_vec(listing)
-        .map(|bytes| bytes.len())
+    crate::util::serialized_len(listing)
         .map_err(|error| internal_error("measuring a mechanic listing", error))
 }
 

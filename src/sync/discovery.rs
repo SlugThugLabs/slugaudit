@@ -268,9 +268,9 @@ pub(crate) fn discover_and_hash_with_deadline(
     root: &Path,
     max_file_bytes: u64,
     deadline: &Deadline,
-) -> Result<super::hash_batch::SniffedWalk, super::publish::PublishError> {
+) -> Result<super::hash::SniffedWalk, super::publish::PublishError> {
     let (walked, mut walk_skips) = walk_with_deadline(root, deadline)?;
-    let mut sniffed = super::hash_batch::sniff_and_hash_walked(&walked, max_file_bytes, deadline)?;
+    let mut sniffed = super::hash::sniff_and_hash_walked(&walked, max_file_bytes, deadline)?;
     walk_skips.extend(sniffed.skips);
     SkippedFile::sort_by_path(&mut walk_skips);
     sniffed.skips = walk_skips;

@@ -8,7 +8,7 @@ use super::*;
 use crate::model::ResourceLimits;
 use crate::store::open_read_write;
 use crate::sync::discovery::{discover_and_hash, discover_and_hash_with_deadline};
-use crate::sync::sample_batch::{Pass2ChunkContext, run_pass2_chunks};
+use crate::sync::sample::{Pass2ChunkContext, run_pass2_chunks};
 use crate::sync::test_support::{stored_paths, write};
 use crate::util::Deadline;
 use slugaudit_test_check::{Check, CheckErr, TestResult, ensure, ensure_eq};

@@ -2,13 +2,12 @@
 //! Single-pass iterative `tree-sitter-rust` CST extractor for `Structure`,
 //! `Symbol`, `Import`, `Comment`, and `Diagnostic` evidence.
 
-use super::rust_bindings::{emit_rust_binding_node, slice_field};
-use super::rust_comment::classify_rust_comment;
+use super::rust_bindings::emit_rust_binding_node;
 use super::rust_doc::{
-    NodeMeta, SiblingTracker, content_end_row, declaration_start_node, is_rust_comment_kind,
+    NodeMeta, SiblingTracker, classify_rust_comment, content_end_row, declaration_start_node,
+    is_rust_comment_kind, rust_visibility, slice_field,
 };
 use super::rust_mod_paths::{InlineModStack, ModItemDisposition};
-use super::rust_visibility::rust_visibility;
 use super::{Extraction, WalkInput, node_span, node_text, reverse_from};
 use crate::model::{
     CommentPayload, DiagnosticPayload, EvidenceItem, EvidenceKind, EvidenceOrigin, EvidencePayload,

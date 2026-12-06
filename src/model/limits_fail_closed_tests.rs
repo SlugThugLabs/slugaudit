@@ -115,7 +115,7 @@ fn the_default_limits_ignore_the_environment_and_the_host_memory() -> TestResult
     )?;
     ensure_eq(
         &baseline,
-        &crate::model::profile::adaptive_limits(DEFAULT_BASELINE_MEMORY),
+        &crate::model::adaptive_limits(DEFAULT_BASELINE_MEMORY),
         "ResourceLimits::default matches the fixed 16 GiB adaptive baseline",
     )
 }

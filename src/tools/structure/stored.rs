@@ -12,8 +12,7 @@ use rmcp::handler::server::wrapper::Json;
 use serde::{Deserialize, Serialize};
 
 fn match_bytes(found: &StructureMatch) -> Result<usize, ErrorData> {
-    serde_json::to_vec(found)
-        .map(|bytes| bytes.len())
+    crate::util::serialized_len(found)
         .map_err(|error| ErrorData::internal_error(error.to_string(), None))
 }
 
@@ -32,28 +31,6 @@ fn int_of(value: u64) -> Cell {
 fn u64_of(cell: &Cell) -> Result<u64, ResultStoreError> {
     match cell {
         Cell::Int(value) => Ok(u64::from_ne_bytes(value.to_ne_bytes())),
-        _ => Err(invalid_layout()),
-    }
-}
-
-fn u32_of(cell: &Cell) -> Result<u32, ResultStoreError> {
-    match cell {
-        Cell::Int(value) => u32::try_from(*value).map_err(|_| invalid_layout()),
-        _ => Err(invalid_layout()),
-    }
-}
-
-fn bool_of(cell: &Cell) -> Result<bool, ResultStoreError> {
-    match cell {
-        Cell::Int(0) => Ok(false),
-        Cell::Int(1) => Ok(true),
-        _ => Err(invalid_layout()),
-    }
-}
-
-fn text_of(cell: &Cell) -> Result<String, ResultStoreError> {
-    match cell {
-        Cell::Text(text) => Ok(text.clone()),
         _ => Err(invalid_layout()),
     }
 }
@@ -120,18 +97,21 @@ impl Materialize for StoredMatch {
         };
         Ok(Self {
             found: StructureMatch {
-                file: text_of(file)?,
-                capture_name: text_of(capture_name)?,
-                node_kind: text_of(node_kind)?,
+                file: file.as_text().ok_or_else(invalid_layout)?.to_owned(),
+                capture_name: capture_name
+                    .as_text()
+                    .ok_or_else(invalid_layout)?
+                    .to_owned(),
+                node_kind: node_kind.as_text().ok_or_else(invalid_layout)?.to_owned(),
                 start_byte: u64_of(start_byte)?,
                 end_byte: u64_of(end_byte)?,
-                start_line: u32_of(start_line)?,
-                start_column: u32_of(start_column)?,
-                end_line: u32_of(end_line)?,
-                end_column: u32_of(end_column)?,
-                text: text_of(text)?,
-                text_truncated: bool_of(text_truncated)?,
-                extraction_failed: bool_of(extraction_failed)?,
+                start_line: start_line.as_u32().ok_or_else(invalid_layout)?,
+                start_column: start_column.as_u32().ok_or_else(invalid_layout)?,
+                end_line: end_line.as_u32().ok_or_else(invalid_layout)?,
+                end_column: end_column.as_u32().ok_or_else(invalid_layout)?,
+                text: text.as_text().ok_or_else(invalid_layout)?.to_owned(),
+                text_truncated: text_truncated.as_bool().ok_or_else(invalid_layout)?,
+                extraction_failed: extraction_failed.as_bool().ok_or_else(invalid_layout)?,
             },
         })
     }

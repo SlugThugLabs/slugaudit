@@ -1,6 +1,4 @@
-mod completeness;
 mod sections;
-mod sql;
 
 use super::context::{ensure_synced, operation_error, synced_root, with_verified_read};
 use super::finding::store::{count_current, findings_path_of};

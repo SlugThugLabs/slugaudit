@@ -5,26 +5,29 @@
 //! results materialise into `ResultStore` and return a `cursor` whose
 //! continuations read the immutable stored snapshot without syncing.
 
+mod cut;
+mod serve;
+mod sink;
+
 #[cfg(test)]
 use super::context::internal_error;
 use super::page::Completeness;
-use super::paginate_cursor::continue_rows;
-pub use super::paginate_cut::PageContext;
-pub(in crate::tools) use super::paginate_cut::byte_cut_step;
-#[cfg(test)]
-pub(in crate::tools) use super::paginate_cut::compute_limited_by;
-pub(crate) use super::paginate_cut::{CutStep, ServedRows};
-use super::paginate_fresh::fresh_rows_with_setup;
-pub use super::paginate_sink::RowSink;
 #[cfg(test)]
 use crate::error_codes::store_error;
 use crate::error_codes::{ErrorCode, invalid_params_with_code};
 use crate::progress::ProgressSink;
 use crate::store::{Materialize, StoredRow};
 use crate::sync::SourceSyncManager;
+pub use cut::PageContext;
+pub(in crate::tools) use cut::byte_cut_step;
+#[cfg(test)]
+pub(in crate::tools) use cut::compute_limited_by;
+pub(crate) use cut::{CutStep, ServedRows};
 use rmcp::ErrorData;
 use rusqlite::Transaction;
 use serde::{Serialize, de::DeserializeOwned};
+use serve::{continue_rows, fresh_rows_with_setup};
+pub use sink::RowSink;
 
 /// Longest `cursor` a tool accepts before decoding.
 pub(crate) const MAX_CURSOR_BYTES: usize = 1024;
@@ -63,7 +66,7 @@ pub struct PageSpec {
     /// returning an empty `ServedRows` with `produced.completeness`.
     pub(in crate::tools) discard_on_partial: bool,
     /// Pre-resolved `ResultStore` limits from the caller, avoiding a duplicate
-    /// config lookup inside `paginate_fresh`.
+    /// config lookup inside `serve`.
     pub(in crate::tools) store_limits: Option<crate::store::ResultStoreLimits>,
 }
 
@@ -178,21 +181,21 @@ pub fn page_request<'a>(
 }
 
 #[cfg(test)]
-#[path = "paginate_tests.rs"]
+#[path = "../paginate_tests.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "paginate_cursor_tests.rs"]
+#[path = "../paginate_cursor_tests.rs"]
 mod cursor_tests;
 
 #[cfg(test)]
-#[path = "paginate_late_tests.rs"]
+#[path = "../paginate_late_tests.rs"]
 mod late_tests;
 
 #[cfg(test)]
-#[path = "paginate_store_limit_tests.rs"]
+#[path = "../paginate_store_limit_tests.rs"]
 mod store_limit_tests;
 
 #[cfg(test)]
-#[path = "paginate_context_store_tests.rs"]
+#[path = "../paginate_context_store_tests.rs"]
 mod context_store_tests;

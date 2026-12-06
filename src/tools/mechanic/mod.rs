@@ -12,7 +12,6 @@ pub(in crate::tools) mod catalog;
 mod list;
 mod register;
 pub(in crate::tools) mod scan;
-mod scan_files;
 
 use super::leads::LeadsResponse;
 use super::{LegacyPaging, Page, check_bytes_limit, check_optional_path_bytes};

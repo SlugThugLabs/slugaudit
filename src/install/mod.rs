@@ -166,6 +166,22 @@ pub(crate) fn running_binary() -> Result<PathBuf, std::io::Error> {
     })
 }
 
+/// The stable installed binary when one exists, else `current`.
+///
+/// # Errors
+///
+/// A stat failure on the installed path is returned rather than read as
+/// "not installed", which would register a possibly temporary `current`.
+pub(crate) fn prefer_slugthug_binary(current: &Path) -> Result<PathBuf, std::io::Error> {
+    if let Some(slugaudit) = slugaudit_dir() {
+        let candidate = slugaudit.join(INSTALLED_BINARY_NAME);
+        if candidate.try_exists()? {
+            return Ok(candidate);
+        }
+    }
+    Ok(current.to_path_buf())
+}
+
 /// Maps the running-binary lookup onto its install failure. Split from
 /// [`run_install`] so the `CurrentExe` arm is testable without faking the
 /// process that owns the executable path.

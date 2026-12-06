@@ -18,8 +18,8 @@ use tree_sitter::{Language, Query};
 pub(super) struct CallQuery {
     /// The pack's language name, as `files.language` stores it.
     pub(super) language: &'static str,
-    /// The grammar's call node kind; the capture sits at most
-    /// [`MAX_CALLEE_DEPTH`] levels below it.
+    /// The grammar's call node kind; the `@callee` capture sits directly on
+    /// or inside it (bounded by `query_calls::MAX_CALLEE_DEPTH`).
     pub(super) call_kind: &'static str,
     /// Node kinds that open a caller scope, named or anonymous. The nearest
     /// one above a call names its `caller` (`null` for an anonymous one).
@@ -28,10 +28,6 @@ pub(super) struct CallQuery {
     /// The query compiled against the pack's grammar, filled on first use.
     compiled: OnceLock<Result<Query, CallQueryError>>,
 }
-
-/// How far above the `@callee` capture its call node may sit: `f` in `f()`
-/// is a child of the call, `m` in `obj.m()` a grandchild.
-pub(super) const MAX_CALLEE_DEPTH: usize = 2;
 
 const JS_FUNCTION_KINDS: &[&str] = &[
     "function_declaration",

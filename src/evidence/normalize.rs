@@ -151,6 +151,25 @@ fn extract_rust_single_parse(
     Ok(extraction)
 }
 
+fn run_non_rust_walkers_on_tree(
+    language: &str,
+    tree: &tree_sitter::Tree,
+    input: &WalkInput<'_>,
+    pack_imports_was_empty: bool,
+) -> Result<Extraction, PositionOverflow> {
+    let root = tree.root_node();
+    let mut out = Extraction::default();
+    let mut counter = 0usize;
+    super::bindings::walk_bindings(root, input, &mut out, &mut counter)?;
+    if pack_imports_was_empty && !out.timed_out {
+        super::generic_imports::walk_imports(root, input, &mut out, &mut counter)?;
+    }
+    if !out.timed_out {
+        out.absorb(super::calls::extract(language, tree, input)?);
+    }
+    Ok(out)
+}
+
 fn extract_non_rust_walkers(
     language: &str,
     grammar: &tree_sitter::Language,
@@ -162,17 +181,7 @@ fn extract_non_rust_walkers(
         Ok(tree) => tree,
         Err(why) => return Ok(Extraction::without_tree(why)),
     };
-    let root = tree.root_node();
-    let mut out = Extraction::default();
-    let mut counter = 0usize;
-    super::bindings::walk_bindings(root, input, &mut out, &mut counter)?;
-    if pack_imports_was_empty && !out.timed_out {
-        super::generic_imports::walk_imports(root, input, &mut out, &mut counter)?;
-    }
-    if !out.timed_out {
-        out.absorb(super::calls::extract(language, &tree, input)?);
-    }
-    Ok(out)
+    run_non_rust_walkers_on_tree(language, &tree, input, pack_imports_was_empty)
 }
 
 #[cfg(test)]
@@ -192,17 +201,7 @@ fn extract_extra_walkers(
         }
         return Ok(out);
     }
-    let root = tree.root_node();
-    let mut out = Extraction::default();
-    let mut counter = 0usize;
-    super::bindings::walk_bindings(root, input, &mut out, &mut counter)?;
-    if pack_imports_was_empty && !out.timed_out {
-        super::generic_imports::walk_imports(root, input, &mut out, &mut counter)?;
-    }
-    if !out.timed_out {
-        out.absorb(super::calls::extract(language, &tree, input)?);
-    }
-    Ok(out)
+    run_non_rust_walkers_on_tree(language, &tree, input, pack_imports_was_empty)
 }
 
 /// Flattens one pack structure tree in pre-order using an explicit heap stack.

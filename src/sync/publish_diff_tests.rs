@@ -5,7 +5,7 @@ use super::{
 };
 use crate::model::SourceIdentity;
 use crate::parse::fetch_gate::test_controls::GateResetGuard;
-use crate::sync::manifest::{ChangeStatus, FileChange};
+use crate::sync::publish_diff::{ChangeStatus, FileChange};
 use crate::sync::revision::{SKIP_REASON_OVERSIZE, SKIP_REASON_UNREADABLE, SkippedRecord};
 use slugaudit_test_check::{Check, TestResult, ensure, ensure_eq};
 use std::collections::HashMap;

@@ -1,9 +1,17 @@
 //! Unit tests for Pass 2 file selection and Pass 1 hash verification.
 
 use super::*;
+use crate::progress::NoopProgressSink;
 use crate::sync::discovery::{DiscoveredFile, FileKind};
+use crate::sync::hash::hash_bytes;
+use crate::sync::sample::{Pass2ChunkContext, run_pass2_chunks};
+use crate::sync::test_support::write;
+use crate::util::Deadline;
 use slugaudit_test_check::{Check, TestResult, ensure, ensure_eq};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
+use std::time::Duration;
 
 fn file(path: &str) -> DiscoveredFile {
     DiscoveredFile {
@@ -28,15 +36,40 @@ fn paths(files: &[DiscoveredFile]) -> Vec<&str> {
     files.iter().map(|f| f.relative_path.as_str()).collect()
 }
 
-fn sample_of(path: &str, hash: &str) -> sample::Sample {
-    sample::Sample {
+fn disk_file(
+    root: &Path,
+    path: &str,
+    bytes: &[u8],
+) -> Result<DiscoveredFile, crate::sync::PublishError> {
+    write(root, path, bytes)
+        .map_err(|err| std::io::Error::other(err.to_string()))
+        .map_err(|source| {
+            crate::sync::PublishError::read_after_walk(path, root.join(path), source)
+        })?;
+    Ok(DiscoveredFile {
         relative_path: path.to_owned(),
-        is_binary: false,
-        content: Some(String::new()),
-        identity: identity(path, hash),
-        byte_len: 0,
-        modified_unix_seconds: None,
-    }
+        absolute_path: root.join(path),
+        kind: FileKind::Indexed,
+    })
+}
+
+fn check_pass2_hashes(
+    discovered: &[DiscoveredFile],
+    pass1_hashes: &HashMap<&str, &str>,
+) -> Result<(), PublishError> {
+    let limits = ResourceLimits::default();
+    let total_bytes = AtomicU64::new(0);
+    let sink = NoopProgressSink;
+    let deadline = Deadline::after(Duration::from_mins(1));
+    let ctx = Pass2ChunkContext {
+        total_files: discovered.len(),
+        pass1_hashes,
+        limits: &limits,
+        total_bytes: &total_bytes,
+        sink: &sink,
+        deadline: &deadline,
+    };
+    run_pass2_chunks(discovered, &ctx, |_| Ok(()))
 }
 
 #[test]
@@ -94,25 +127,33 @@ fn deleted_change_is_never_sampled() -> TestResult {
 
 #[test]
 fn matching_sample_hashes_pass() -> TestResult {
-    let samples = [sample_of("a.rs", "h1"), sample_of("b.rs", "h2")];
-    let identities = [identity("a.rs", "h1"), identity("b.rs", "h2")];
-    check_samples_match_pass1(&samples, &identities).check("the samples match the first pass")?;
+    let dir = tempfile::tempdir().check("tempdir")?;
+    let a = disk_file(dir.path(), "a.rs", b"fn a() {}").check("a.rs")?;
+    let b = disk_file(dir.path(), "b.rs", b"fn b() {}").check("b.rs")?;
+    let ha = hash_bytes("a.rs", b"fn a() {}").content_hash;
+    let hb = hash_bytes("b.rs", b"fn b() {}").content_hash;
+    let hashes = HashMap::from([("a.rs", ha.as_str()), ("b.rs", hb.as_str())]);
+    check_pass2_hashes(&[a, b], &hashes).check("the samples match the first pass")?;
     Ok(())
 }
 
 #[test]
 fn sample_absent_from_pass1_is_not_a_mismatch() -> TestResult {
-    let samples = [sample_of("new.rs", "h9")];
-    check_samples_match_pass1(&samples, &[identity("a.rs", "h1")])
-        .check("the samples match the first pass")?;
+    let dir = tempfile::tempdir().check("tempdir")?;
+    let new_file = disk_file(dir.path(), "new.rs", b"fn n() {}").check("new.rs")?;
+    let hashes = HashMap::from([("a.rs", "h1")]);
+    check_pass2_hashes(&[new_file], &hashes).check("the samples match the first pass")?;
     Ok(())
 }
 
 #[test]
 fn mismatched_sample_hash_is_changed_during_sample() -> TestResult {
-    let samples = [sample_of("a.rs", "h1"), sample_of("b.rs", "other")];
-    let identities = [identity("a.rs", "h1"), identity("b.rs", "h2")];
-    match check_samples_match_pass1(&samples, &identities) {
+    let dir = tempfile::tempdir().check("tempdir")?;
+    let a = disk_file(dir.path(), "a.rs", b"fn a() {}").check("a.rs")?;
+    let b = disk_file(dir.path(), "b.rs", b"fn b() {}").check("b.rs")?;
+    let ha = hash_bytes("a.rs", b"fn a() {}").content_hash;
+    let hashes = HashMap::from([("a.rs", ha.as_str()), ("b.rs", "other")]);
+    match check_pass2_hashes(&[a, b], &hashes) {
         Err(PublishError::ChangedDuringSample { path }) => {
             ensure_eq(&path, &"b.rs", "mismatched hash names the mutated file")?;
         }

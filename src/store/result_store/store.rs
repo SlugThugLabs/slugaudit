@@ -3,9 +3,9 @@
 
 use super::cursor::{Cursor, ResultId};
 use super::error::ResultStoreError;
+use super::owner::SweepOutcome;
 use super::owner::{self, OwnerLock};
 use super::registry::{Entry, Refused, Registry, ResultMeta, StoreStats};
-use super::sweep::SweepOutcome;
 use crate::util::lock;
 use crate::util::tally;
 use std::path::{Path, PathBuf};

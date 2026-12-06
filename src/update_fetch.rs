@@ -3,8 +3,13 @@
 //! The one file it touches is a partial download it removes on failure.
 
 use super::UpdateError;
+use crate::util::{BoundedProcError, run_bounded_command};
 use std::path::Path;
+use std::process::Command;
 use std::time::Duration;
+
+/// Largest stderr output buffered from a child process, in bytes.
+const STDERR_MAX_BYTES: u64 = 64 * 1024;
 
 /// Default repo owner/name and the single published Linux `x86_64` asset.
 const OWNER: &str = "SlugThugLabs";
@@ -123,11 +128,46 @@ fn curl_command(
     command
 }
 
+/// Runs `command` with bounded stdout (when `stdout_limit` is `Some`), bounded
+/// stderr (`STDERR_MAX_BYTES`), and a wall-clock `timeout`.
+pub(super) fn run_bounded(
+    command: &mut Command,
+    tool: &'static str,
+    stdout_limit: Option<u64>,
+    timeout: Duration,
+) -> Result<Vec<u8>, UpdateError> {
+    let stdout_spec = stdout_limit.map(|limit| (limit, false));
+    let output = run_bounded_command(command, tool, stdout_spec, STDERR_MAX_BYTES, timeout)
+        .map_err(|error| match error {
+            BoundedProcError::Spawn(source) => UpdateError::ToolSpawn { tool, source },
+            BoundedProcError::Io(err) => UpdateError::Network(err.to_string()),
+            BoundedProcError::TimedOut { timeout } => UpdateError::Network(format!(
+                "{tool} did not finish within {}s and was stopped",
+                timeout.as_secs_f32()
+            )),
+        })?;
+    if let Some(limit) = stdout_limit
+        && output.stdout_exceeded
+    {
+        return Err(UpdateError::Network(format!(
+            "response exceeded {limit} bytes"
+        )));
+    }
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(UpdateError::Network(if message.is_empty() {
+            format!("{tool} exited with {}", output.status)
+        } else {
+            message
+        }));
+    }
+    Ok(output.stdout)
+}
+
 /// Runs `curl -q -fsSL <url>` and returns stdout capped at `max_bytes`.
 fn curl_get_capped(url: &str, max_bytes: u64) -> Result<String, UpdateError> {
     let mut cmd = curl_command(url, METADATA_MAX_TIME_SECS, max_bytes, None);
-    let stdout =
-        super::update_proc::run_bounded(&mut cmd, "curl", Some(max_bytes), METADATA_PROC_TIMEOUT)?;
+    let stdout = run_bounded(&mut cmd, "curl", Some(max_bytes), METADATA_PROC_TIMEOUT)?;
     Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
 
@@ -151,9 +191,7 @@ pub(crate) fn download_capped(
         source: Box::new(cause),
     };
     let mut cmd = curl_command(url, DOWNLOAD_MAX_TIME_SECS, max_bytes, Some(dest));
-    if let Err(cause) =
-        super::update_proc::run_bounded(&mut cmd, "curl", None, DOWNLOAD_PROC_TIMEOUT)
-    {
+    if let Err(cause) = run_bounded(&mut cmd, "curl", None, DOWNLOAD_PROC_TIMEOUT) {
         crate::install::remove_leftover(dest, "could not remove partial download");
         return Err(wrap(cause));
     }
@@ -186,3 +224,7 @@ pub(crate) fn platform_supported(os: &str, arch: &str) -> bool {
 #[cfg(test)]
 #[path = "update_fetch_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "update_proc_tests.rs"]
+mod proc_tests;

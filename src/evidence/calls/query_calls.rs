@@ -3,7 +3,7 @@
 //! tree-sitter call query (the table is `call_queries.rs`), executed over the
 //! already-parsed `tree_sitter::Tree`.
 
-use super::call_queries::{CALL_QUERIES, CallQuery, MAX_CALLEE_DEPTH};
+use super::call_queries::{CALL_QUERIES, CallQuery};
 use super::site::{CallSite, call_item};
 use crate::evidence::deadline_spent as spent;
 use crate::evidence::{Extraction, NoTree, NodeError, TextRangeError, node_text};
@@ -13,6 +13,10 @@ use std::ops::ControlFlow;
 use tree_sitter::{
     Node, Query, QueryCursor, QueryCursorOptions, QueryCursorState, StreamingIterator, Tree,
 };
+
+/// How far above the `@callee` capture its call node may sit: `f` in `f()`
+/// is a child of the call, `m` in `obj.m()` a grandchild.
+const MAX_CALLEE_DEPTH: usize = 2;
 
 /// The deepest node a query match may start at: one below the walk depth cap.
 const MAX_START_DEPTH: u32 = crate::evidence::MAX_WALK_DEPTH - 1;

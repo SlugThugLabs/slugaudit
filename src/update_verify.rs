@@ -2,8 +2,7 @@
 //! release version comparison for `slugaudit update`.
 
 use super::UpdateError;
-use super::update_fetch::{ASSET, CHECKSUMS_MAX_BYTES};
-use super::update_proc::run_bounded;
+use super::update_fetch::{ASSET, CHECKSUMS_MAX_BYTES, run_bounded};
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -197,13 +196,22 @@ pub(super) fn update_decision_for(
     update_decision(current, latest)
 }
 
+/// Compares two parsed numeric version vectors, padding the shorter one with
+/// trailing zeros so `1.0` == `1.0.0`.
+fn compare_padded_versions(mut current: Vec<u64>, mut latest: Vec<u64>) -> std::cmp::Ordering {
+    let width = current.len().max(latest.len());
+    current.resize(width, 0);
+    latest.resize(width, 0);
+    current.cmp(&latest)
+}
+
 /// Decides whether `latest` should replace `current`. Refuses any non-numeric
 /// published `latest` tag; allows an incomparable fallback only when `current`
 /// itself is a non-numeric dev build.
 pub(crate) fn update_decision(current: &str, latest: &str) -> Result<UpdateDecision, UpdateError> {
-    let mut latest_parts = parse_version(latest)
+    let latest_parts = parse_version(latest)
         .map_err(|error| UpdateError::InvalidReleaseVersion(error.to_string()))?;
-    let Ok(mut current_parts) = parse_version(current) else {
+    let Ok(current_parts) = parse_version(current) else {
         tracing::info!(
             current,
             latest,
@@ -211,13 +219,9 @@ pub(crate) fn update_decision(current: &str, latest: &str) -> Result<UpdateDecis
         );
         return Ok(UpdateDecision::Incomparable);
     };
-    let width = current_parts.len().max(latest_parts.len());
-    current_parts.resize(width, 0);
-    latest_parts.resize(width, 0);
-    Ok(if current_parts < latest_parts {
-        UpdateDecision::Newer
-    } else {
-        UpdateDecision::UpToDate
+    Ok(match compare_padded_versions(current_parts, latest_parts) {
+        std::cmp::Ordering::Less => UpdateDecision::Newer,
+        std::cmp::Ordering::Equal | std::cmp::Ordering::Greater => UpdateDecision::UpToDate,
     })
 }
 
@@ -228,12 +232,10 @@ pub(crate) fn compare_versions(
     current: &str,
     latest: &str,
 ) -> Result<std::cmp::Ordering, VersionParseError> {
-    let mut current = parse_version(current)?;
-    let mut latest = parse_version(latest)?;
-    let width = current.len().max(latest.len());
-    current.resize(width, 0);
-    latest.resize(width, 0);
-    Ok(current.cmp(&latest))
+    Ok(compare_padded_versions(
+        parse_version(current)?,
+        parse_version(latest)?,
+    ))
 }
 
 #[cfg(test)]

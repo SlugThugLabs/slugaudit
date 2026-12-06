@@ -13,14 +13,15 @@ mod session_mechanics;
 mod session_profile;
 
 pub use activation::{
-    ActivationError, DisableReport, GitignoreOutcome, ProjectRoot, RootError, activation_dir,
-    database_path, disable, enable, ensure_gitignore, find_project_root, resolve_project,
+    ActivationError, DisableReport, ProjectRoot, RootError, activation_dir, database_path, disable,
+    enable, find_project_root, resolve_project,
 };
 pub use findings_session::{begin_process_session, session_findings_path};
 #[cfg(test)]
 pub(crate) use findings_session::{
     forget_root_for_test, put_session_for_test, take_session_for_test,
 };
+pub use gitignore::{GitignoreOutcome, ensure_gitignore};
 pub use global_config::{ConfigError, GlobalConfig};
 #[cfg(test)]
 pub(crate) use global_config::{GlobalConfigGuardForTest, set_global_config_path_for_test};

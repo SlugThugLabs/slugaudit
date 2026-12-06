@@ -45,7 +45,7 @@ pub(crate) fn cli_installed(cli: &str) -> bool {
 /// Developer CLI from unrelated `q` tools (such as `python3-q-text-as-data`).
 fn verify_amazon_q(cli: &str) -> bool {
     let args = ["mcp".to_owned(), "--help".to_owned()];
-    match crate::connect::run::run_bounded(cli, &args, Q_PROBE_TIMEOUT) {
+    match crate::connect::run_bounded(cli, &args, Q_PROBE_TIMEOUT) {
         Ok(output) if output.status.success() => {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);

@@ -22,9 +22,6 @@ use update_verify::{UpdateDecision, installed_version, update_decision_for, veri
 #[path = "update_fetch.rs"]
 mod update_fetch;
 
-#[path = "update_proc.rs"]
-mod update_proc;
-
 #[path = "update_verify.rs"]
 mod update_verify;
 
@@ -108,7 +105,7 @@ pub enum UpdateError {
 /// `connect`).
 fn resolve_binaries() -> Result<(PathBuf, PathBuf), UpdateError> {
     let running = crate::install::running_binary().map_err(UpdateError::Target)?;
-    let target = crate::connect::prefer_slugthug_binary(&running).map_err(UpdateError::Target)?;
+    let target = crate::install::prefer_slugthug_binary(&running).map_err(UpdateError::Target)?;
     Ok((running, target))
 }
 

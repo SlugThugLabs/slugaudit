@@ -6,8 +6,7 @@
 use super::project_meta::{
     ProjectMetaError, ensure_project_row, instance_id_after_sync, revision_after_sync,
 };
-use super::publish::{PublishError, PublishReport, publish};
-use super::publish_log;
+use super::publish::{self, PublishError, PublishReport};
 use super::result_stores::ResultStoreSlot;
 use crate::error_codes::{self, ErrorCode};
 use crate::parse;
@@ -447,7 +446,7 @@ impl SourceSyncManager {
             return self.rebuild_and_finish(root, database_path, start, sink, Some(discard));
         }
 
-        match publish(&mut connection, root.as_path(), parse::PACK_VERSION, sink) {
+        match publish::publish(&mut connection, root.as_path(), parse::PACK_VERSION, sink) {
             Ok(report) => {
                 let revision_id = revision_after_sync(&connection, &database_path)?;
                 let db_instance_id = instance_id_after_sync(&connection, &database_path)?;
@@ -628,7 +627,7 @@ pub(crate) fn map_publish_error(root: &Path, error: &PublishError, operation: &s
     publish_error_data(
         format!(
             "publishing a new revision: {error} ({operation}; {})",
-            publish_log::failure_context(root, error)
+            publish::failure_context(root, error)
         ),
         error,
     )
@@ -638,7 +637,7 @@ fn map_import_publish_error(root: &Path, error: &PublishError) -> ErrorData {
     publish_error_data(
         format!(
             "import: {error} ({})",
-            publish_log::failure_context(root, error)
+            publish::failure_context(root, error)
         ),
         error,
     )
@@ -662,8 +661,8 @@ fn publish_from_scratch_with_report(
         ErrorData::internal_error(format!("recreating the project database: {error}"), None)
     })?;
     ensure_project_row(&mut connection, root.as_path())?;
-    let report =
-        publish(&mut connection, root.as_path(), parse::PACK_VERSION, sink).map_err(|error| {
+    let report = publish::publish(&mut connection, root.as_path(), parse::PACK_VERSION, sink)
+        .map_err(|error| {
             map_publish_error(root.as_path(), &error, "republishing after corruption")
         })?;
     let db_instance_id = instance_id_after_sync(&connection, &database_path)?;

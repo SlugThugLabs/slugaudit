@@ -1,44 +1,10 @@
 use super::*;
 use crate::sync::FileKind;
 use crate::sync::publish::PublishError;
-use crate::sync::sample_batch::{ChunkOutcome, Pass2ChunkContext, run_pass2_chunks};
 use slugaudit_test_check::{Check, CheckErr, TestResult, ensure, ensure_eq, ensure_ne};
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
 use std::thread;
 use std::time::Duration;
-
-fn run_standalone_pass2(
-    discovered: &[DiscoveredFile],
-    limits: &ResourceLimits,
-    sink: &dyn crate::progress::ProgressSink,
-    deadline: &Deadline,
-) -> Result<(Vec<FileRecord>, Vec<crate::sync::SkippedFile>), PublishError> {
-    let empty_hashes = HashMap::new();
-    let total_bytes = AtomicU64::new(0);
-    let ctx = Pass2ChunkContext {
-        total_files: discovered.len(),
-        pass1_hashes: &empty_hashes,
-        limits,
-        total_bytes: &total_bytes,
-        sink,
-        deadline,
-    };
-    let mut records = Vec::new();
-    let mut skipped = Vec::new();
-    run_pass2_chunks(discovered, &ctx, |outcomes| {
-        for outcome in outcomes {
-            match outcome {
-                ChunkOutcome::Parsed(record) => records.push(record),
-                ChunkOutcome::Skipped(skip) => skipped.push(skip),
-            }
-        }
-        Ok(())
-    })?;
-    skipped.sort_by(|a, b| a.absolute_path.cmp(&b.absolute_path));
-    Ok((records, skipped))
-}
 
 #[test]
 fn sample_file_accepts_a_file_exactly_at_the_cap() -> TestResult {
@@ -183,7 +149,8 @@ fn parallel_sampling_preserves_discovered_index_ordering() -> TestResult {
     let deadline = crate::util::Deadline::after(Duration::from_secs(10));
 
     let (records, _skipped) =
-        run_standalone_pass2(&discovered, &limits, &sink, &deadline).check("pass2 succeeds")?;
+        super::batch_tests::run_pass2(&discovered, &[], &limits, &sink, &deadline)
+            .check("pass2 succeeds")?;
 
     let actual: Vec<&str> = records.iter().map(|s| s.relative_path.as_str()).collect();
     let expected: Vec<&str> = discovered
@@ -211,7 +178,7 @@ fn parallel_sampling_total_byte_cap_is_enforced_atomically() -> TestResult {
     let sink = crate::progress::NoopProgressSink;
     let deadline = crate::util::Deadline::after(Duration::from_secs(10));
 
-    let err = run_standalone_pass2(&discovered, &limits, &sink, &deadline)
+    let err = super::batch_tests::run_pass2(&discovered, &[], &limits, &sink, &deadline)
         .check_err("total-byte cap must fire under this many large files")?;
     match err {
         PublishError::ImportTooLarge { total, limit } => {
@@ -256,8 +223,9 @@ fn oversized_files_are_skipped_and_returned_not_fatal() -> TestResult {
     let sink = crate::progress::NoopProgressSink;
     let deadline = crate::util::Deadline::after(Duration::from_secs(10));
 
-    let (records, skipped) = run_standalone_pass2(&discovered, &limits, &sink, &deadline)
-        .check("an oversized file must be skipped, not fatal")?;
+    let (records, skipped) =
+        super::batch_tests::run_pass2(&discovered, &[], &limits, &sink, &deadline)
+            .check("an oversized file must be skipped, not fatal")?;
 
     ensure_eq(&records.len(), &1, "only the in-cap file is parsed")?;
     ensure_eq(
@@ -300,7 +268,7 @@ fn expired_deadline_returns_time_budget_exceeded() -> TestResult {
     let deadline = crate::util::Deadline::after(Duration::from_millis(1));
     thread::sleep(Duration::from_millis(20));
 
-    let err = run_standalone_pass2(&discovered, &limits, &sink, &deadline)
+    let err = super::batch_tests::run_pass2(&discovered, &[], &limits, &sink, &deadline)
         .check_err("deadline must fire before first sample completes")?;
     match err {
         PublishError::TimeBudgetExceeded { .. } => {}
@@ -329,7 +297,7 @@ fn parallel_sampling_emits_one_progress_event_per_file() -> TestResult {
 
     let counter = Counter::default();
     let deadline = crate::util::Deadline::after(Duration::from_secs(10));
-    run_standalone_pass2(&discovered, &limits, &counter, &deadline)
+    super::batch_tests::run_pass2(&discovered, &[], &limits, &counter, &deadline)
         .check("samples should succeed")?;
 
     ensure_eq(

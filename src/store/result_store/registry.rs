@@ -8,8 +8,8 @@
 
 use super::cursor::ResultId;
 use super::error::ResultStoreError;
+use super::owner::SweepOutcome;
 use super::result_file::ResultFile;
-use super::sweep::SweepOutcome;
 use crate::util::tally;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};

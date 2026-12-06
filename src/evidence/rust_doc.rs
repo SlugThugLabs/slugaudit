@@ -1,3 +1,4 @@
+// slugaudit-line-exception: approved-by=split-judge; reason=Extracts Rust outer doc comments, outer attributes, visibility modifiers, field slices, and comment classifications from CST nodes.
 //! Shared Rust CST helpers for visibility modifiers, outer `#[...]` attribute
 //! decorators, outer `///` / `/** */` doc comments (excluding inner `//!` and
 //! `/*!` module-level docs), and `Comment` evidence classification.
@@ -179,7 +180,7 @@ impl<'tree> SiblingTracker<'tree> {
     }
 }
 
-pub(super) fn is_outer_rust_doc_comment(kind: &str, text: &str) -> bool {
+fn is_outer_rust_doc_comment(kind: &str, text: &str) -> bool {
     matches!(kind, "line_outer_doc_comment" | "block_outer_doc_comment")
         || (kind == "line_comment" && text.starts_with("///") && !text.starts_with("////"))
         || (kind == "block_comment"
@@ -201,4 +202,76 @@ pub(super) fn content_end_row(node: Node<'_>, source: &str) -> usize {
         return prev;
     }
     end_row
+}
+
+/// Classifies a Rust comment CST node as `"Doc"`, `"Line"`, or `"Block"`.
+/// Both outer (`///`, `/**`) and inner (`//!`, `/*!`) doc comments classify as
+/// `"Doc"` in `Comment` evidence rows.
+pub(super) fn classify_rust_comment(kind: &str, text: &str) -> &'static str {
+    if is_outer_rust_doc_comment(kind, text) || is_inner_rust_doc_comment(kind, text) {
+        return "Doc";
+    }
+    if kind == "block_comment" {
+        "Block"
+    } else {
+        "Line"
+    }
+}
+
+fn is_inner_rust_doc_comment(kind: &str, text: &str) -> bool {
+    (kind == "line_comment" && text.starts_with("//!"))
+        || (kind == "block_comment" && text.starts_with("/*!"))
+}
+
+/// Extracts the trimmed `visibility_modifier` slice (`"pub"`, `"pub(crate)"`,
+/// `"pub(super)"`, `"pub(in ...)"`) of a Rust item or field `node`, or `None`
+/// when the declaration is private.
+pub(super) fn rust_visibility(
+    node: Node<'_>,
+    source: &str,
+    out: &mut Extraction,
+) -> Option<String> {
+    let vis_node = named_children(node).find(|child| child.kind() == "visibility_modifier")?;
+    slice_trimmed_node(
+        vis_node,
+        source,
+        out,
+        "Rust visibility modifier skipped; extraction is partial",
+    )
+}
+
+/// Extracts and trims the named field `field_name` of `node`, returning `None`
+/// when the field is absent, empty, or overflows source bounds.
+pub(super) fn slice_field(
+    node: Node<'_>,
+    field_name: &str,
+    source: &str,
+    out: &mut Extraction,
+) -> Option<String> {
+    let child = node.child_by_field_name(field_name)?;
+    slice_trimmed_node(
+        child,
+        source,
+        out,
+        "Rust CST field slice skipped; extraction is partial",
+    )
+}
+
+fn slice_trimmed_node(
+    node: Node<'_>,
+    source: &str,
+    out: &mut Extraction,
+    warn_msg: &'static str,
+) -> Option<String> {
+    match node_text(source, node.start_byte(), node.end_byte()) {
+        Ok(text) => {
+            let trimmed = text.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        }
+        Err(error) => {
+            tracing::warn!(%error, kind = node.kind(), "{warn_msg}");
+            out.truncated = true;
+            None
+        }
+    }
 }

@@ -1,7 +1,3 @@
-pub use super::gitignore::{GitignoreOutcome, ensure_gitignore};
-
-#[cfg(test)]
-pub(super) use super::gitignore::GITIGNORE_FILE;
 #[cfg(test)]
 use crate::util::MAX_FOREIGN_TEXT_BYTES;
 

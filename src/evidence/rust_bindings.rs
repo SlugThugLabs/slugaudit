@@ -5,8 +5,8 @@
 //! declarations.
 
 use super::bindings::{BindingFields, push_binding_span};
+use super::rust_doc::{rust_visibility, slice_field};
 use super::rust_items::declaration_span;
-use super::rust_visibility::rust_visibility;
 use super::{Extraction, WalkInput, named_children, node_text, reverse_from};
 use crate::model::PositionOverflow;
 use tree_sitter::Node;
@@ -149,26 +149,6 @@ fn emit_pattern_bindings(
     Ok(true)
 }
 
-pub(super) fn slice_field(
-    node: Node<'_>,
-    field_name: &str,
-    source: &str,
-    out: &mut Extraction,
-) -> Option<String> {
-    let child = node.child_by_field_name(field_name)?;
-    match node_text(source, child.start_byte(), child.end_byte()) {
-        Ok(text) => {
-            let trimmed = text.trim();
-            (!trimmed.is_empty()).then(|| trimmed.to_owned())
-        }
-        Err(error) => {
-            tracing::warn!(%error, field = field_name, "Rust CST field slice skipped; extraction is partial");
-            out.truncated = true;
-            None
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PatternIdent {
     BindingOrPath,
@@ -259,11 +239,10 @@ fn push_children_excluding_field<'tree>(
 }
 
 fn is_const_or_variant_name(text: &str) -> bool {
-    let bare = match text.strip_prefix("r#") {
-        Some(rest) => rest,
-        None => text,
-    };
-    bare.chars().next().is_some_and(char::is_uppercase)
+    crate::graph::strip_raw_ident(text)
+        .chars()
+        .next()
+        .is_some_and(char::is_uppercase)
 }
 
 fn push_unique_name(

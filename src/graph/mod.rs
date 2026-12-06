@@ -4,28 +4,26 @@
 //! write path every table goes through — this module owns resolution logic,
 //! not persistence.
 
-mod cargo_deps;
 mod cargo_workspace;
 mod resolve_rust;
 pub(crate) mod resolver;
 mod rust_crate_anchor;
-mod rust_mod_decl;
-mod rust_mod_parent_walk;
 pub(crate) mod rust_mod_parents;
-mod rust_package_root;
-mod rust_path_attr;
 mod rust_paths;
 pub(crate) mod rust_use_tree;
 
 pub(crate) use cargo_workspace::{WorkspaceCrates, build_workspace_crates};
 pub(crate) use resolve_rust::split_leading_supers;
-pub(crate) use rust_mod_decl::resolve_rust_mod_declaration;
-pub(crate) use rust_mod_parent_walk::{
-    SuperParentWalk, reaches_declaring_host, root_declaring_file, walk_super_parents,
+pub(crate) use rust_crate_anchor::NAMED_TARGET_DIRS;
+pub(crate) use rust_mod_parents::{
+    RustModuleParents, SuperParentWalk, insert_rust_mod_parent_segments_in_context,
+    join_inline_segments, reaches_declaring_host, resolve_rust_mod_declaration,
+    root_declaring_file, walk_super_parents,
 };
-pub(crate) use rust_mod_parents::{RustModuleParents, insert_rust_mod_parent_segments_in_context};
-pub(crate) use rust_package_root::{crate_roots_in_dir, is_non_stem_crate_root};
-pub(crate) use rust_paths::{file_stem, join_dir_file, rust_module_dir, strip_trailing_glob};
+pub(crate) use rust_paths::{
+    effective_rust_module_dir, file_stem, join_dir_file, rust_module_dir, strip_raw_ident,
+    strip_trailing_glob,
+};
 use std::collections::HashSet;
 use std::hash::BuildHasher;
 

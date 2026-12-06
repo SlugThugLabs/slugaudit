@@ -317,9 +317,10 @@ fn ranked_files_is_capped_at_max_ranked_files() -> TestResult {
 
 #[test]
 fn compact_page_file_counts_merges_non_adjacent_files_in_first_appearance_order() -> TestResult {
-    let counts =
-        super::page::page_file_counts(["a.rs", "b.rs", "a.rs", "c.rs", "b.rs", "a.rs"].into_iter())
-            .check("page_file_counts succeeds")?;
+    let counts = super::stored::page_file_counts(
+        ["a.rs", "b.rs", "a.rs", "c.rs", "b.rs", "a.rs"].into_iter(),
+    )
+    .check("page_file_counts succeeds")?;
     let pairs: Vec<(&str, i64)> = counts.iter().map(|c| (c.file.as_str(), c.count)).collect();
     ensure_eq(
         &pairs,

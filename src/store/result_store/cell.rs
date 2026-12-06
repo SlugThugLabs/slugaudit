@@ -21,11 +21,39 @@ pub enum Cell {
 
 impl Cell {
     /// Payload size, used to decide when to measure the file while writing.
-    pub(super) fn payload_len(&self) -> usize {
+    pub(crate) fn payload_len(&self) -> usize {
         match self {
             Self::Null | Self::Int(_) | Self::Real(_) => 8,
             Self::Text(text) => text.len(),
             Self::Blob(bytes) => bytes.len(),
+        }
+    }
+
+    /// Returns the string slice if this cell is `Text`.
+    pub(crate) fn as_text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) => Some(text.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Returns the `u32` value if this cell is a non-negative `Int` in `u32` range.
+    pub(crate) fn as_u32(&self) -> Option<u32> {
+        let Self::Int(value) = self else {
+            return None;
+        };
+        let Ok(n) = u32::try_from(*value) else {
+            return None;
+        };
+        Some(n)
+    }
+
+    /// Returns the boolean value if this cell is `Int(0)` or `Int(1)`.
+    pub(crate) fn as_bool(&self) -> Option<bool> {
+        match self {
+            Self::Int(0) => Some(false),
+            Self::Int(1) => Some(true),
+            _ => None,
         }
     }
 }
@@ -55,7 +83,7 @@ pub enum NonFinite {
 
 impl NonFinite {
     /// The mark for a double, or `None` when it is finite.
-    pub(super) fn of(value: f64) -> Option<Self> {
+    pub(crate) fn of(value: f64) -> Option<Self> {
         if value.is_nan() {
             Some(Self::NaN)
         } else if value == f64::INFINITY {

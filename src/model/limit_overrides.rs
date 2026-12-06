@@ -2,8 +2,8 @@
 //! Unified limit-override table (`LimitOverrides`), `SLUGAUDIT_*` environment
 //! parsing, zero-value rejection, and warn-once SQLite/parse-cap clamping.
 
+use super::limits::{AuditProfile, profile_from_env, result_store_budget};
 use super::limits::{ResourceLimits, SQLITE_MAX_VALUE_BYTES};
-use super::profile::{AuditProfile, profile_from_env, result_store_budget};
 use super::system_ram::MemoryDetectError;
 use crate::util::{LockPoisoned, lock};
 use serde::{Deserialize, Serialize};

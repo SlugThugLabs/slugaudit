@@ -1,11 +1,10 @@
-pub(super) use super::edge_test_harness::{EdgeTestHarness, StoredEdge};
-pub(super) use super::revision_test_fixtures::{
-    file_record, import_evidence, import_evidence_in_inline_mod, lib_record, mod_evidence,
-    rust_record, rust_run,
+pub(super) use crate::sync::test_support::{
+    EdgeTestHarness, StoredEdge, file_record, import_evidence, import_evidence_in_inline_mod,
+    lib_record, mod_evidence, rust_record, rust_run,
 };
 
-use super::revision_test_fixtures::unparsed_record;
 use crate::sync::FileRecord;
+use crate::sync::test_support::unparsed_record;
 use slugaudit_test_check::{Check, TestResult, ensure_eq};
 
 fn foo_tests_super() -> FileRecord {
