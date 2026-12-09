@@ -11,13 +11,13 @@ packaged or shipped.
 
 The release workflow runs on:
 
-- a tag push matching `v*` (for example `v1.2.0`), or
+- a tag push matching `v*` (for example `v1.2.1`), or
 - a manual `workflow_dispatch` with a `tag` input.
 
 Both jobs check out `ref: ${{ env.RELEASE_TAG }}` rather than the branch the
 workflow was dispatched from, and `Verify Cargo.toml version matches release tag`
 fails the build unless `v<Cargo.toml version>` equals `RELEASE_TAG` (currently
-`1.2.0` in `Cargo.toml` and `lhm.plugin.json`).
+`1.2.1` in `Cargo.toml` and `lhm.plugin.json`).
 
 **Platform scope:** releases publish **Linux x86_64**
 (`x86_64-unknown-linux-gnu`) built on `ubuntu-latest` with Rust **1.97.1** via:
@@ -125,7 +125,7 @@ and runner image versions should be inspected.
 
 ## Release checklist
 
-1. Confirm `Cargo.toml` (`[package] version`, currently `1.2.0`), `Cargo.lock`,
+1. Confirm `Cargo.toml` (`[package] version`, currently `1.2.1`), `Cargo.lock`,
    and `lhm.plugin.json` (`"version"`) carry the intended version, and that
    `src/parse/mod.rs`'s `PACK_VERSION` matches the `=x.y.z`
    `tree-sitter-language-pack` pin in `Cargo.toml`.
@@ -137,7 +137,7 @@ and runner image versions should be inspected.
    - `cargo run -q -p slugaudit-gates --bin check_no_duplicates`
    - `cargo run -q -p slugaudit-gates --bin check_producer_coverage`
    - `cargo run -q -p slugaudit-gates --bin check_mcp_surface`
-3. Push the `v<version>` tag (for example `v1.2.0`) or dispatch `release.yml`
+3. Push the `v<version>` tag (for example `v1.2.1`) or dispatch `release.yml`
    with `tag: v<version>`.
 4. Download the published release assets and run the four verification commands
    above, and check the `rebuild-and-compare` job log.
