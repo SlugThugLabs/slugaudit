@@ -201,15 +201,15 @@ fn an_override_above_sqlite_max_is_clamped() -> TestResult {
 }
 
 #[test]
-fn the_default_page_size_is_64_kib_and_the_env_var_overrides_it() -> TestResult {
+fn the_default_page_size_is_40_kib_and_the_env_var_overrides_it() -> TestResult {
     let _guard = crate::util::TEST_ENV_LOCK.lock().check("env lock")?;
     temp_env::with_var_unset("SLUGAUDIT_DEFAULT_PAGE_BYTES", || {
         ensure_eq(
             &startup_limits_from_env()
                 .check("valid env")?
                 .default_page_bytes,
-            &65_536,
-            "default_page_bytes defaults to 64 KiB when unset",
+            &40_960,
+            "default_page_bytes defaults to 40 KiB when unset",
         )?;
         Ok(())
     })?;

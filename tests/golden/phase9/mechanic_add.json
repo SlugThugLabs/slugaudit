@@ -18,9 +18,9 @@
         "returned": 2,
         "total": 3,
         "complete": false,
-        "cursor": "v1.13a65949-f3f8-4e43-8b98-57824b0e297d.de13e922-4735-4060-a318-281743d1bd9d.2",
+        "cursor": "v1.50a9fdfb-7675-4bf6-9396-4c1dabf967c7.d2e55d39-349d-4c3d-8c23-d6e5fa1dbd2e.2",
         "completeness": "complete",
-        "page_bytes": 65536,
+        "page_bytes": 40960,
         "bytes_used": 140,
         "limited_by": "limit",
         "revision_id": "<REVISION_ID>"

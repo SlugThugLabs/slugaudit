@@ -46,7 +46,7 @@ const INSTRUCTIONS: &str = "SlugAudit is an index of this project's code — sym
     LINE NUMBERS: 1-based and inclusive everywhere.\n\n\
     PAGING: `leads`, `query`, `structure`, `finding_read` and `mechanic list` return a `page` \
     (`total`, `complete`, `cursor`, `page_bytes`, `limited_by`) cut by bytes; raise `page_bytes` \
-    (64 KiB) up to the server ceiling. A `page.cursor` means more: repeat the call with only \
+    (40 KiB) up to the server ceiling. A `page.cursor` means more: repeat the call with only \
     that `cursor` for the next page of the same stored answer (no sync, unaffected by later \
     edits); none means done. A `partial` \
     `page.completeness` names `resume_after_file`: resuming is a NEW request \

@@ -115,6 +115,7 @@ fn extract_error_kind(error: &ExtractError) -> &'static str {
     match error {
         ExtractError::Pack(pack) => pack_error_kind(pack),
         ExtractError::Position(_) => "position_overflow",
+        ExtractError::CallQuery { .. } => "call_query",
     }
 }
 

@@ -11,7 +11,7 @@
       "returned": 0,
       "total": 0,
       "complete": true,
-      "page_bytes": 65536,
+      "page_bytes": 40960,
       "bytes_used": 0,
       "limited_by": "none",
       "revision_id": "<REVISION_ID>"

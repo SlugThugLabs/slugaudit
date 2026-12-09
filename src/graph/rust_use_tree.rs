@@ -20,24 +20,34 @@ thread_local! {
     static RUST_USE_PARSER: RefCell<Option<Parser>> = const { RefCell::new(None) };
 }
 
-fn parse_rust_snippet(raw: &str) -> Option<Tree> {
+fn init_rust_parser() -> Result<Parser, String> {
+    let grammar =
+        tree_sitter_language_pack::get_language("rust").map_err(|error| error.to_string())?;
+    let mut parser = Parser::new();
+    parser
+        .set_language(&grammar)
+        .map_err(|error| error.to_string())?;
+    Ok(parser)
+}
+
+/// Ensures the thread-local `tree-sitter-rust` parser is initialized on the
+/// current thread, returning an error if the bundled grammar fails to load.
+pub(crate) fn ensure_ready() -> Result<(), String> {
     RUST_USE_PARSER.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
-            let grammar = match tree_sitter_language_pack::get_language("rust") {
-                Ok(lang) => lang,
-                Err(error) => {
-                    tracing::warn!(%error, "failed to load bundled rust grammar for use-tree");
-                    return None;
-                }
-            };
-            let mut parser = Parser::new();
-            if let Err(error) = parser.set_language(&grammar) {
-                tracing::warn!(%error, "failed to configure rust parser for use-tree");
-                return None;
-            }
-            *slot = Some(parser);
+            *slot = Some(init_rust_parser()?);
         }
+        Ok(())
+    })
+}
+
+fn parse_rust_snippet(raw: &str) -> Option<Tree> {
+    if ensure_ready().is_err() {
+        return None;
+    }
+    RUST_USE_PARSER.with(|cell| {
+        let mut slot = cell.borrow_mut();
         slot.as_mut()?.parse(raw, None)
     })
 }

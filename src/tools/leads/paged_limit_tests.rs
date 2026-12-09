@@ -60,7 +60,7 @@ fn paged_leads_continuation_keeps_the_page_budget_of_page_one() -> TestResult {
     let mut seen = places(&first)?;
     let mut last = first;
     while last.page.cursor.is_some() {
-        // The process default is 64 KiB: only the stored budget can cut here.
+        // The process default is 40 KiB: only the stored budget can cut here.
         last = run_with_defaults(&manager, bare_continuation(&last)?, 1_000_000)?;
         ensure_eq(
             &last.page.page_bytes,

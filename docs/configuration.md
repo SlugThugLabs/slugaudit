@@ -41,7 +41,7 @@ If host memory cannot be detected, `adaptive` cannot be sized: set `SLUGAUDIT_PR
 | `max_parse_wall_clock_ms` (per-file parse time) | 5,000 ms | 5,000 ms | 5,000 ms |
 | `max_total_import_bytes` (sampled bytes in one sync) | 2 GiB | 32 GiB | available RAM / 2, at least 4 GiB on `>= 8 GiB` hosts (scaled to `max(max_file_bytes, RAM / 2)` on smaller hosts) |
 | `max_query_response_bytes` (page ceiling) | 32 MiB | 256 MiB | same as `max_file_bytes` |
-| `default_page_bytes` | 64 KiB | 64 KiB | 64 KiB |
+| `default_page_bytes` | 40 KiB | 40 KiB | 40 KiB |
 | `max_query_sql_bytes` | 50,000 | 200,000 | 200,000 |
 | `max_query_vm_steps` | 5,000,000 | 50,000,000 | 50,000,000 |
 | `max_query_wall_clock` (`max_query_wall_clock_secs`) | 10 s | 60 s | 60 s |

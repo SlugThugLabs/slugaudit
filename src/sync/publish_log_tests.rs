@@ -173,6 +173,13 @@ fn limit_and_db_log_field_cases() -> Vec<(PublishError, &'static str, Option<&'s
             "invalid_parser_pack_version",
             None,
         ),
+        (
+            PublishError::Revision(crate::sync::revision::RevisionError::BundledGrammar(
+                "boom".into(),
+            )),
+            "revision_bundled_grammar",
+            None,
+        ),
     ]
 }
 

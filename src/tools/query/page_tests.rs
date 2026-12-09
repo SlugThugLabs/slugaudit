@@ -30,7 +30,7 @@ fn ask_page(
 }
 
 #[test]
-fn the_default_page_cuts_at_64_kib_and_carries_a_cursor() -> TestResult {
+fn the_default_page_cuts_at_40_kib_and_carries_a_cursor() -> TestResult {
     let project = activated_project(&[])?;
     let limits = ResourceLimits::default();
 
@@ -38,12 +38,12 @@ fn the_default_page_cuts_at_64_kib_and_carries_a_cursor() -> TestResult {
 
     ensure_eq(
         &first.page.page_bytes,
-        &65_536,
-        "first.page.page_bytes == 65_536",
+        &40_960,
+        "first.page.page_bytes == 40_960",
     )?;
     ensure(!first.page.complete, "!first.page.complete")?;
     ensure(
-        first.page.bytes_used <= 65_536,
+        first.page.bytes_used <= 40_960,
         format!("{}", first.page.bytes_used),
     )?;
     ensure(

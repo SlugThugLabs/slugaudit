@@ -48,14 +48,16 @@ highlight = "all"
 # - `hashbrown` unified to 0.17.2 across rusqlite/hashlink and indexmap/serde_json.
 # - `getrandom` 0.2 (ring) vs 0.4 (ahash, const-random, tree-sitter-language-pack,
 #   rand_core → proptest): two `0.x` majors, two disjoint subtrees.
-# - `windows-sys`: ring pulls 0.52 and fd-lock 0.59 — two generations of
-#   the windows bindings that never unify. The `windows-targets` and
-#   `windows_*` target crates now resolve to a single version, so they need
-#   no skip entry.
+# - `windows-sys`: ring pulls 0.52 and fd-lock 0.59, while dirs-sys pulls
+#   0.101 alongside 0.61 (which also splits `windows-link` 0.2 and 0.101) —
+#   generations of the windows bindings that never unify. The `windows-targets`
+#   and `windows_*` target crates now resolve to a single version, so they
+#   need no skip entry.
 skip = [
     "syn",
     "getrandom",
     "windows-sys",
+    "windows-link",
 ]
 
 [sources]

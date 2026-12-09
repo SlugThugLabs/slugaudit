@@ -240,3 +240,9 @@ fn raw_identifiers_and_nested_wildcards_expand_cleanly() -> TestResult {
     )?;
     Ok(())
 }
+
+#[test]
+fn ensure_ready_initializes_bundled_rust_parser() -> TestResult {
+    ensure_ready().check("bundled rust grammar initializes")?;
+    Ok(())
+}

@@ -65,7 +65,7 @@ pub struct StructureRequest {
     #[serde(default)]
     pub full_text: Option<bool>,
     /// Page size in serialized JSON bytes of `matches`. Omit it for the server
-    /// default (64 KiB unless configured otherwise; `page.page_bytes` says
+    /// default (40 KiB unless configured otherwise; `page.page_bytes` says
     /// what applied). Clamped to `max_query_response_bytes`. Pages are cut on
     /// exact match boundaries at `min(page_bytes, max_structure_matches)`.
     #[serde(default)]

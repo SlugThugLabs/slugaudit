@@ -11,9 +11,9 @@
       "returned": 5,
       "total": 15,
       "complete": false,
-      "cursor": "v1.d3ccc999-63f6-4054-a37e-affddbcaa96e.d4665a93-521f-4ab6-afb4-25cd138e967d.5",
+      "cursor": "v1.a5708b60-613d-4fd0-8349-2c462a2e40a9.1ad355fd-0fb5-4d4b-bb29-3eba7f8144e0.5",
       "completeness": "complete",
-      "page_bytes": 65536,
+      "page_bytes": 40960,
       "bytes_used": 366,
       "limited_by": "limit",
       "revision_id": "<REVISION_ID>"

@@ -170,6 +170,7 @@ pub(super) fn resolve_upserted_edges(
     deadline: Option<&Deadline>,
 ) -> Result<(), RevisionError> {
     check_deadline(deadline)?;
+    crate::graph::rust_use_tree::ensure_ready().map_err(RevisionError::BundledGrammar)?;
     let has_rust_upserts = upserts
         .iter()
         .any(|file| file.language.as_deref() == Some("rust"));
@@ -280,16 +281,13 @@ fn resolve_one_upserted_file(
     Ok(())
 }
 
-pub(super) fn decode_import_inline_segments(seg_json: Option<&str>) -> Vec<String> {
-    let Some(raw) = seg_json else {
-        return Vec::new();
-    };
-    match serde_json::from_str::<Vec<String>>(raw) {
-        Ok(segments) => segments,
-        Err(error) => {
-            tracing::warn!(%error, "ignoring malformed Import inline_segments JSON");
-            Vec::new()
-        }
+pub(super) fn decode_import_inline_segments(
+    col_index: usize,
+    seg_json: Option<&str>,
+) -> Result<Vec<String>, rusqlite::Error> {
+    match super::revision_rust_meta::decode_json_string_vec(col_index, seg_json)? {
+        Some(segments) => Ok(segments),
+        None => Ok(Vec::new()),
     }
 }
 
@@ -318,9 +316,10 @@ fn re_resolve_ids(
             .query_map(params![file_id], |row| {
                 let source: Option<String> = row.get(0)?;
                 let seg_json: Option<String> = row.get(1)?;
+                let inline_segments = decode_import_inline_segments(1, seg_json.as_deref())?;
                 Ok(source.map(|source| ImportSource {
                     source,
-                    inline_segments: decode_import_inline_segments(seg_json.as_deref()),
+                    inline_segments,
                 }))
             })?
             .filter_map(Result::transpose)

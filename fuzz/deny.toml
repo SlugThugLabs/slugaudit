@@ -33,6 +33,7 @@ skip = [
     "syn",
     "getrandom",
     "windows-sys",
+    "windows-link",
 ]
 
 [sources]

@@ -114,30 +114,43 @@ fn resolve_inline_segments(inline_dir: &str, explicit: Option<&[String]>) -> Vec
         .collect()
 }
 
-fn decode_inline_segments(inline_dir: &str, inline_segments_json: Option<&str>) -> Vec<String> {
-    let parsed = match inline_segments_json {
-        Some(raw) => match serde_json::from_str::<Vec<String>>(raw) {
-            Ok(segments) => Some(segments),
-            Err(error) => {
-                tracing::warn!(%error, "ignoring malformed rust_mod_path inline_segments JSON");
-                None
-            }
-        },
-        None => None,
-    };
-    resolve_inline_segments(inline_dir, parsed.as_deref())
+pub(super) fn decode_json_string_vec(
+    col_index: usize,
+    raw: Option<&str>,
+) -> Result<Option<Vec<String>>, rusqlite::Error> {
+    match raw {
+        Some(s) => serde_json::from_str::<Vec<String>>(s)
+            .map(Some)
+            .map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    col_index,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            }),
+        None => Ok(None),
+    }
 }
 
-fn decode_extra_path_attrs(extra_json: &str) -> Vec<String> {
+fn decode_inline_segments(
+    col_index: usize,
+    inline_dir: &str,
+    inline_segments_json: Option<&str>,
+) -> Result<Vec<String>, rusqlite::Error> {
+    let parsed = decode_json_string_vec(col_index, inline_segments_json)?;
+    Ok(resolve_inline_segments(inline_dir, parsed.as_deref()))
+}
+
+fn decode_extra_path_attrs(
+    col_index: usize,
+    extra_json: &str,
+) -> Result<Vec<String>, rusqlite::Error> {
     if extra_json == "[]" {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    match serde_json::from_str::<Vec<String>>(extra_json) {
-        Ok(paths) => paths,
-        Err(error) => {
-            tracing::warn!(%error, "ignoring malformed rust_mod_path extra_path_attrs JSON");
-            Vec::new()
-        }
+    match decode_json_string_vec(col_index, Some(extra_json))? {
+        Some(paths) => Ok(paths),
+        None => Ok(Vec::new()),
     }
 }
 
@@ -176,24 +189,22 @@ fn load_all_stored_rust_path_attrs(
         let extra_json: String = row.get(3)?;
         let inline_dir: String = row.get(4)?;
         let seg_json: Option<String> = row.get(5)?;
-        let inline_segments = decode_inline_segments(&inline_dir, seg_json.as_deref());
+        let extra_path_attrs = decode_extra_path_attrs(3, &extra_json)?;
+        let inline_segments = decode_inline_segments(5, &inline_dir, seg_json.as_deref())?;
         Ok((
             file_path,
             name,
             primary,
-            extra_json,
+            extra_path_attrs,
             inline_dir,
             inline_segments,
         ))
     })?;
     let mut by_file: HashMap<String, Vec<RustPathAttrTuple>> = HashMap::new();
     for row in rows {
-        let (file_path, name, primary, extra_json, inline_dir, inline_segments) = row?;
+        let (file_path, name, primary, extra_path_attrs, inline_dir, inline_segments) = row?;
         let entry = by_file.entry(file_path).or_default();
-        for path_attr in primary
-            .into_iter()
-            .chain(decode_extra_path_attrs(&extra_json))
-        {
+        for path_attr in primary.into_iter().chain(extra_path_attrs) {
             entry.push(RustPathAttrTuple {
                 name: name.clone(),
                 path_attr,
@@ -230,20 +241,14 @@ pub(super) fn load_rust_module_parents(
         let extra_json: String = row.get(2)?;
         let inline_dir: String = row.get(3)?;
         let seg_json: Option<String> = row.get(4)?;
-        Ok((
-            declaring_file,
-            primary,
-            extra_json,
-            decode_inline_segments(&inline_dir, seg_json.as_deref()),
-        ))
+        let extra_path_attrs = decode_extra_path_attrs(2, &extra_json)?;
+        let segments = decode_inline_segments(4, &inline_dir, seg_json.as_deref())?;
+        Ok((declaring_file, primary, extra_path_attrs, segments))
     })?;
     let mut parents = RustModuleParents::new();
     for row in rows {
-        let (declaring_file, primary, extra_json, segments) = row?;
-        for path_attr in primary
-            .into_iter()
-            .chain(decode_extra_path_attrs(&extra_json))
-        {
+        let (declaring_file, primary, extra_path_attrs, segments) = row?;
+        for path_attr in primary.into_iter().chain(extra_path_attrs) {
             crate::graph::insert_rust_mod_parent_segments_in_context(
                 &mut parents,
                 &declaring_file,
@@ -277,19 +282,15 @@ pub(super) fn load_file_rust_mod_decls(
         let extra_json: String = row.get(2)?;
         let inline_dir: String = row.get(3)?;
         let seg_json: Option<String> = row.get(4)?;
-        Ok((
-            name,
-            primary,
-            extra_json,
-            decode_inline_segments(&inline_dir, seg_json.as_deref()),
-        ))
+        let extras = decode_extra_path_attrs(2, &extra_json)?;
+        let inline_segments = decode_inline_segments(4, &inline_dir, seg_json.as_deref())?;
+        Ok((name, primary, extras, inline_segments))
     })?;
     let mut decls = Vec::new();
     for row in rows {
-        let (Some(name), primary, extra_json, inline_segments) = row? else {
+        let (Some(name), primary, extras, inline_segments) = row? else {
             continue;
         };
-        let extras = decode_extra_path_attrs(&extra_json);
         push_rust_mod_decls(
             &mut decls,
             name,

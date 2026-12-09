@@ -506,7 +506,7 @@
             "default": null
           },
           "page_bytes": {
-            "description": "Page size in serialized JSON bytes. Omit it for the server default\n(64 KiB unless configured otherwise; the response's `page.page_bytes`\nsays what applied). A larger value returns a larger page, up to the\nhard ceiling `max_query_response_bytes`. Pages are cut on a row\nboundary; when the first row alone is larger than the page, its\nTEXT/BLOB cells are clipped to fit and listed in `clipped_cells` with\nthe `substr` expression that continues each one. May change between\npages.",
+            "description": "Page size in serialized JSON bytes. Omit it for the server default\n(40 KiB unless configured otherwise; the response's `page.page_bytes`\nsays what applied). A larger value returns a larger page, up to the\nhard ceiling `max_query_response_bytes`. Pages are cut on a row\nboundary; when the first row alone is larger than the page, its\nTEXT/BLOB cells are clipped to fit and listed in `clipped_cells` with\nthe `substr` expression that continues each one. May change between\npages.",
             "type": [
               "integer",
               "null"
@@ -611,7 +611,7 @@
             "default": null
           },
           "page_bytes": {
-            "description": "Page size in serialized JSON bytes of `matches`. Omit it for the server\ndefault (64 KiB unless configured otherwise; `page.page_bytes` says\nwhat applied). Clamped to `max_query_response_bytes`. Pages are cut on\nexact match boundaries at `min(page_bytes, max_structure_matches)`.",
+            "description": "Page size in serialized JSON bytes of `matches`. Omit it for the server\ndefault (40 KiB unless configured otherwise; `page.page_bytes` says\nwhat applied). Clamped to `max_query_response_bytes`. Pages are cut on\nexact match boundaries at `min(page_bytes, max_structure_matches)`.",
             "type": [
               "integer",
               "null"

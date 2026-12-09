@@ -134,9 +134,10 @@ impl PublishError {
     #[must_use]
     pub(crate) fn is_corruption(&self) -> bool {
         match self {
-            PublishError::Database(err) => crate::store::is_rusqlite_corruption(err),
-            PublishError::Revision(revision::RevisionError::Database(err)) => {
+            PublishError::Database(err)
+            | PublishError::Revision(revision::RevisionError::Database(err)) => {
                 crate::store::is_rusqlite_corruption(err)
+                    || matches!(err, rusqlite::Error::FromSqlConversionFailure(..))
             }
             _ => false,
         }
@@ -423,5 +424,6 @@ fn revision_failure_fields(error: &RevisionError) -> (&'static str, Option<&Path
         RevisionError::StaleBaseline { .. } => ("revision_stale_baseline", None),
         RevisionError::Clock(_) => ("revision_clock", None),
         RevisionError::TimeBudgetExceeded { .. } => ("revision_time_budget_exceeded", None),
+        RevisionError::BundledGrammar(_) => ("revision_bundled_grammar", None),
     }
 }

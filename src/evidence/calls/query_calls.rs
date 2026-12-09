@@ -6,7 +6,7 @@
 use super::call_queries::{CALL_QUERIES, CallQuery};
 use super::site::{CallSite, call_item};
 use crate::evidence::deadline_spent as spent;
-use crate::evidence::{Extraction, NoTree, NodeError, TextRangeError, node_text};
+use crate::evidence::{ExtractError, Extraction, NoTree, NodeError, TextRangeError, node_text};
 use crate::model::{EvidenceOrigin, LineIndex, PositionOverflow};
 use crate::util::Deadline;
 use std::ops::ControlFlow;
@@ -29,7 +29,7 @@ pub(super) fn extract(
     source: &str,
     lines: &LineIndex<'_>,
     deadline: Option<&Deadline>,
-) -> Result<Extraction, PositionOverflow> {
+) -> Result<Extraction, ExtractError> {
     let Some(entry) = CALL_QUERIES.iter().find(|entry| entry.language == language) else {
         return Ok(Extraction::default());
     };
@@ -39,9 +39,9 @@ pub(super) fn extract(
     let grammar = tree.language();
     let query = match entry.compiled(&grammar) {
         Ok(query) => query,
-        Err(_logged_at_compile) => return Ok(Extraction::without_tree(NoTree::Failed)),
+        Err(error) => return Err(error.to_extract_error()),
     };
-    run(entry, query, tree, source, lines, deadline)
+    Ok(run(entry, query, tree, source, lines, deadline)?)
 }
 
 fn run(

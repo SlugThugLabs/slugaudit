@@ -122,7 +122,7 @@ fn collect_scoped_super_dependents(
         };
         let seg_json: Option<String> = row.get(3)?;
         let inline_segments =
-            super::revision_edges::decode_import_inline_segments(seg_json.as_deref());
+            super::revision_edges::decode_import_inline_segments(3, seg_json.as_deref())?;
         Ok(super_import_targets_any_changed_path(
             &file_path,
             &source,

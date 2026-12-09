@@ -200,6 +200,14 @@ pub(crate) enum ExtractError {
     /// A row or column in the file exceeds `u32::MAX`.
     #[error(transparent)]
     Position(#[from] crate::model::PositionOverflow),
+    /// An embedded call query shipped with SlugAudit failed to compile against the grammar.
+    #[error(
+        "the embedded {language} call query failed to compile against the shipped grammar: {detail}"
+    )]
+    CallQuery {
+        language: &'static str,
+        detail: String,
+    },
 }
 
 /// Slices `source[start..end]` without panicking.

@@ -194,3 +194,52 @@ fn a_failed_stale_database_discard_reports_the_exact_error() -> TestResult {
     )?;
     Ok(())
 }
+
+#[test]
+fn malformed_import_inline_segments_triggers_discard_and_rebuild() -> TestResult {
+    let manager = SourceSyncManager::new();
+    let project = create_project()?;
+    write_file(
+        &project,
+        "Cargo.toml",
+        b"[package]\nname = \"sample\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )?;
+    write_file(
+        &project,
+        "src/lib.rs",
+        b"mod inner {\n    use super::target;\n    pub fn f() { target::go(); }\n}\n",
+    )?;
+
+    let synced = sync_project(&manager, &project)?;
+    ensure(
+        !synced.revision_id.is_empty(),
+        "!synced.revision_id.is_empty()",
+    )?;
+
+    {
+        let connection = rusqlite::Connection::open(&synced.database_path).check("raw open")?;
+        let updated = connection
+            .execute(
+                "UPDATE evidence \
+                 SET payload = json_set(payload, '$.inline_segments', '{\"bad\":1}') \
+                 WHERE kind = 'Import'",
+                [],
+            )
+            .check("mutate evidence.payload")?;
+        ensure(updated > 0, "at least one Import evidence row was mutated")?;
+    }
+
+    write_file(&project, "src/target.rs", b"pub fn go() {}\n")?;
+
+    let synced_after = sync_project(&manager, &project)?;
+    ensure(
+        synced_after.discard.is_some(),
+        "malformed stored inline_segments JSON must trigger discard and rebuild",
+    )?;
+    ensure_eq(
+        &stored_file_count(&synced_after)?,
+        &3,
+        "Cargo.toml, src/lib.rs, and src/target.rs must be republished",
+    )?;
+    Ok(())
+}

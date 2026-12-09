@@ -10,7 +10,7 @@
       "total": 1,
       "complete": true,
       "completeness": "complete",
-      "page_bytes": 65536,
+      "page_bytes": 40960,
       "bytes_used": 23,
       "limited_by": "none",
       "revision_id": "<REVISION_ID>"

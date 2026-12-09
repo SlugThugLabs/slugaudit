@@ -140,6 +140,9 @@ pub enum RevisionError {
         /// Elapsed wall-clock milliseconds when the budget tripped.
         elapsed_ms: u128,
     },
+    /// The statically linked Rust grammar could not be initialized for import resolution.
+    #[error("failed to initialize bundled rust grammar: {0}")]
+    BundledGrammar(String),
 }
 
 #[cfg(test)]

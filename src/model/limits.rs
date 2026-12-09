@@ -148,7 +148,7 @@ pub(crate) fn profile_from_env() -> Result<Option<AuditProfile>, EnvConfigError>
 /// Default `query`/`leads` page size in every profile: small enough that a
 /// client which passes a tool result to the model unbounded is not flooded,
 /// large enough for a useful page. Clamped to `max_query_response_bytes`.
-pub(crate) const DEFAULT_PAGE_BYTES: usize = 64 * 1024;
+pub(crate) const DEFAULT_PAGE_BYTES: usize = 40 * 1024;
 
 /// Largest file content a grammar is run on, in every profile (see
 /// `ResourceLimits::max_parse_bytes`). Parse time and memory grow with the

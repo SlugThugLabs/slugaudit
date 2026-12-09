@@ -50,7 +50,7 @@ How to page:
 
 Page size:
 
-- Pages are cut by bytes, not by row count. The default is 64 KiB (`default_page_bytes`).
+- Pages are cut by bytes, not by row count. The default is 40 KiB (`default_page_bytes`).
 - Pass `page_bytes` to ask for more, up to the ceiling `max_query_response_bytes` (32 MiB on `lean`, 256 MiB on `audit`, host-dependent on `adaptive`). A larger value is clamped and `limited_by` says `ceiling`.
 - The first item of a page is always returned, even if it alone is bigger than the page.
 

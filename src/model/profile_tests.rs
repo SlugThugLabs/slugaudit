@@ -187,7 +187,7 @@ fn adaptive_file_and_query_caps_never_exceed_sqlite_max() -> TestResult {
 }
 
 #[test]
-fn every_profile_defaults_to_a_64_kib_page_under_its_ceiling() -> TestResult {
+fn every_profile_defaults_to_a_40_kib_page_under_its_ceiling() -> TestResult {
     for profile in [
         AuditProfile::Lean,
         AuditProfile::Audit,
@@ -195,7 +195,7 @@ fn every_profile_defaults_to_a_64_kib_page_under_its_ceiling() -> TestResult {
     ] {
         let limits = limits_for_profile(profile).check("profile limits")?;
 
-        ensure_eq(&limits.default_page_bytes, &65_536, format!("{profile:?}"))?;
+        ensure_eq(&limits.default_page_bytes, &40_960, format!("{profile:?}"))?;
         ensure(
             limits.default_page_bytes <= limits.max_query_response_bytes,
             "default page size fits within query response ceiling",

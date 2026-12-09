@@ -105,24 +105,36 @@ pub(super) struct CallQueryError {
     source: tree_sitter::QueryError,
 }
 
+impl CallQueryError {
+    pub(super) fn detail(&self) -> String {
+        self.source.to_string()
+    }
+
+    pub(super) fn to_extract_error(&self) -> crate::evidence::ExtractError {
+        crate::evidence::ExtractError::CallQuery {
+            language: self.language,
+            detail: self.detail(),
+        }
+    }
+}
+
+pub(super) fn compile_entry(
+    language: &'static str,
+    text: &str,
+    grammar: &Language,
+) -> Result<Query, CallQueryError> {
+    Query::new(grammar, text).map_err(|source| CallQueryError { language, source })
+}
+
 impl CallQuery {
-    /// This language's compiled query, compiling it on first use; a failure
-    /// is logged here, once per process, and kept.
+    /// This language's compiled query, compiling it on first use and caching
+    /// the result for the process lifetime.
     pub(super) fn compiled(
         &'static self,
         grammar: &Language,
     ) -> Result<&'static Query, &'static CallQueryError> {
         self.compiled
-            .get_or_init(|| {
-                Query::new(grammar, self.text).map_err(|source| {
-                    let error = CallQueryError {
-                        language: self.language,
-                        source,
-                    };
-                    tracing::error!(%error, detail = %error.source, "call evidence disabled for this language");
-                    error
-                })
-            })
+            .get_or_init(|| compile_entry(self.language, self.text, grammar))
             .as_ref()
     }
 }

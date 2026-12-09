@@ -156,7 +156,7 @@ fn run_non_rust_walkers_on_tree(
     tree: &tree_sitter::Tree,
     input: &WalkInput<'_>,
     pack_imports_was_empty: bool,
-) -> Result<Extraction, PositionOverflow> {
+) -> Result<Extraction, ExtractError> {
     let root = tree.root_node();
     let mut out = Extraction::default();
     let mut counter = 0usize;
@@ -175,7 +175,7 @@ fn extract_non_rust_walkers(
     grammar: &tree_sitter::Language,
     input: &WalkInput<'_>,
     pack_imports_was_empty: bool,
-) -> Result<Extraction, PositionOverflow> {
+) -> Result<Extraction, ExtractError> {
     let tree = match super::parse_tree_with_grammar(language, grammar, input.source, input.deadline)
     {
         Ok(tree) => tree,
@@ -189,7 +189,7 @@ fn extract_extra_walkers(
     language: &str,
     input: &WalkInput<'_>,
     pack_imports_was_empty: bool,
-) -> Result<Extraction, PositionOverflow> {
+) -> Result<Extraction, ExtractError> {
     let tree = match super::parse_tree(language, input.source, input.deadline) {
         Ok(tree) => tree,
         Err(why) => return Ok(Extraction::without_tree(why)),

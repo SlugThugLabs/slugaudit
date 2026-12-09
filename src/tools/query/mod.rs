@@ -47,7 +47,7 @@ pub struct QueryRequest {
     #[serde(default)]
     pub cursor: Option<String>,
     /// Page size in serialized JSON bytes. Omit it for the server default
-    /// (64 KiB unless configured otherwise; the response's `page.page_bytes`
+    /// (40 KiB unless configured otherwise; the response's `page.page_bytes`
     /// says what applied). A larger value returns a larger page, up to the
     /// hard ceiling `max_query_response_bytes`. Pages are cut on a row
     /// boundary; when the first row alone is larger than the page, its

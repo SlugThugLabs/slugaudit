@@ -1,3 +1,4 @@
+// slugaudit-line-exception: approved-by=split-judge; reason=Unit tests and local test helpers for Rust call-site evidence extraction, macro call recovery, qualification checks, and call-query error mapping.
 use crate::evidence::{Extraction, WalkInput};
 use crate::model::{CallPayload, EvidenceItem, EvidenceKind, EvidencePayload, LineIndex};
 use crate::util::Deadline;
@@ -510,6 +511,31 @@ fn raw_string_and_char_literal_is_qualified_checks() -> TestResult {
             is_qualified(qualified),
             format!("expected true for {qualified}"),
         )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_call_query_compile_maps_to_extract_error_with_detail() -> TestResult {
+    use slugaudit_test_check::CheckErr;
+    let grammar = tree_sitter_language_pack::get_language("rust").check("load rust grammar")?;
+    let error = super::call_queries::compile_entry(
+        "rust",
+        "(definitely_invalid_rust_node_kind) @callee",
+        &grammar,
+    )
+    .map_err(|err| err.to_extract_error())
+    .check_err("invalid .scm query must fail to compile")?;
+
+    match error {
+        crate::evidence::ExtractError::CallQuery { language, detail } => {
+            ensure_eq(&language, &"rust", "language is preserved")?;
+            ensure(!detail.trim().is_empty(), "detail is non-empty")?;
+        }
+        other => {
+            return Err(format!("expected ExtractError::CallQuery, got {other:?}"))
+                .check("unexpected error variant");
+        }
     }
     Ok(())
 }

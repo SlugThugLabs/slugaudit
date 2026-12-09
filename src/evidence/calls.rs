@@ -10,7 +10,7 @@ mod call_queries;
 mod macro_calls;
 mod query_calls;
 mod site;
-use super::{Extraction, TextRangeError, WalkInput, named_children, node_text};
+use super::{ExtractError, Extraction, TextRangeError, WalkInput, named_children, node_text};
 use site::{CallSite, call_item, is_qualified};
 use tree_sitter::{Language, Node, Parser, Tree};
 
@@ -38,9 +38,9 @@ pub(super) fn extract(
     language: &str,
     walker_tree: &Tree,
     input: &WalkInput<'_>,
-) -> Result<Extraction, PositionOverflow> {
+) -> Result<Extraction, ExtractError> {
     if language == "rust" {
-        extract_rust(walker_tree, input)
+        Ok(extract_rust(walker_tree, input)?)
     } else {
         query_calls::extract(
             language,
